@@ -62,6 +62,7 @@ Hallazgos de la Fase 0 que **corrigen** el spec: ./recon/sections.md y ./recon/d
 - `node scripts/capture-cta.ts` — tira + vídeo del hover del CTA + comparación del hueco a ambos lados
 - `node scripts/record-work.ts` — graba un VÍDEO de la pill entrando desde 4 direcciones (screenshots/work-genie.webm)
 - `node scripts/contact-sheet.ts <dir> <salida.png> [cols]` — mosaico de PNG sueltos (el ffmpeg de Playwright no trae `tile`)
+- `FUENTES=<dir> npm run verify -- compare-fuentes` — candidatas libres contra Aktiv Grotesk en el h1 de la referencia: ancho, altura de x y de H por píxeles, superposición y hero con cada una (`scripts/lib/woff2.ts` lee ejes y métricas OS/2 de un WOFF2 sin dependencias)
 
 **Los scripts levantan el preview con `scripts/lib/preview.ts`, nunca con `spawn('npx', …, { shell: true })`:**
 en Windows eso deja el servidor huérfano y basta con unos cuantos para falsear las mediciones de rendimiento.

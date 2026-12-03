@@ -13,15 +13,14 @@ REGLAS
 FASE 0 — Contexto (no cambies código)
 Crea la rama y el archivo del plan. Lee BarWipe.ts, barwipe.css, heroIntro.ts, hero.css, tokens.css, typography.css, SplitReveal.ts, recon/texto-entrada.txt, recon/tipografia.txt y el hero de recon/page-1440.html (fíjate en data-brand-rect, data-fg-rect y .split-line-mask). Resume en máximo 12 líneas cómo entra hoy el hero, qué hace distinto la referencia y qué scripts vas a reutilizar.
 
-FASE 1 — Aktiv Grotesk
-Mi Web Project de Adobe Fonts: <PEGA AQUÍ>. Si está vacío, detente y pídemelo.
+FASE 1 — Fuente gratuita parecida a Aktiv Grotesk (CAMBIO DE PLAN del 2026-12-03: no se usa Adobe ni Aktiv Grotesk)
+Compara 3 candidatas gratis contra el h1 real de la referencia: Inter Display (usa el eje opsz si nuestro inter-var.woff2 lo tiene; si no, dime), Geist y Hanken Grotesk. Mantén Inter actual como línea base.
 
-- Agrégalo en index.html con preconnect a use.typekit.net y p.typekit.net. La licencia exige cargarlo con el código de Adobe: NO descargues ni alojes la fuente.
-- Cambia --ff-sans a 'aktiv-grotesk' con Inter de respaldo. No borres inter-var.woff2.
-- Display/h1 en peso 400; h2/h3 en 500 (como la referencia).
-- Mide con recon-tipografia: tamaño, interlineado, interletrado y ancho por línea del h1, h2 y h3 contra la referencia (tolerancia 0.5 px).
-- Capturas del hero a 1440/1024/390: ¿cambió algún salto de línea?
-- Lighthouse antes y después.
+- Para cada una, renderiza "The digital landmark" a 87.6 px, peso 400, interletrado -0.035em, y compárala contra la referencia: ancho de la línea, altura de x, altura de mayúsculas y una superposición visual. Agrega una captura de nuestro hero con cada candidata.
+- Dame una tabla con la diferencia en % y tu recomendación. NO cambies la fuente del sitio hasta que yo elija.
+- La que elija se aloja en /public/fonts en woff2 (licencia OFL), igual que las actuales. Nada de CDN externos.
+
+> Versión anterior de la Fase 1 (descartada): Aktiv Grotesk vía Adobe Fonts con preconnect a Typekit, sin alojar la fuente.
 
 FASE 2 — Barrido del titular
 La mecánica y las constantes T de BarWipe.ts se quedan. Cambia solo esto:
@@ -49,8 +48,18 @@ npm run lint, npm run verify y Lighthouse. Resumen del diff contra main, captura
 
 Empieza por la FASE 0.
 
+RESPUESTAS A LAS DUDAS DE LA FASE 0 (2026-12-03)
+
+1. Adobe ya no aplica.
+2. Fase 2: la secuencia es verde (#39FF6A) → gris claro → verde → texto. En secciones claras la segunda barra queda oscura (color del texto); así es la referencia y está bien.
+3. El !important de barwipe.css no se toca en este experimento. Queda en la Bitácora como pendiente.
+4. Fase 5: de acuerdo con lo del parallax del retrato. Los dos motores (WebGL y Canvas 2D) deben comportarse igual.
+
 ---
 
 ## Bitácora
 
 - **2026-12-02 · Fase 0** — rama creada desde `main` (edeba3f) y plan guardado. Sin cambios de código. Desviación: el `yPercent 15` del retrato solo existe en el motor Canvas 2D (fallback); el motor WebGL, que es el de por defecto, no tiene parallax propio.
+- **2026-12-03 · Fase 1** — plan cambiado (sin Adobe). Comparadas 4 fuentes contra Aktiv en el h1 real con `scripts/compare-fuentes.ts` → `recon/fuentes-h1.txt`. Tinta de la línea / altura de x / altura de H: Inter actual +4.9/+5.7/+1.7 %, Inter Display −4.2/0.0/+1.7 %, Geist +0.9/+2.3/−0.9 %, Hanken −0.4/−4.8/−2.6 %. `inter-var.woff2` NO tiene eje opsz. Fuente del sitio sin cambiar, a la espera de la elección de Javier.
+- **PENDIENTE (fuera de este experimento)** — `barwipe.css` usa `!important` en su bloque de reduced-motion, contra la convención de `CLAUDE.md`. No se toca aquí por decisión de Javier.
+- **PENDIENTE (fuera de este experimento)** — `jetbrains-mono-400.woff2` y `jetbrains-mono-500.woff2` son el MISMO archivo (md5 b636a65d…): el peso 500 de la mono se pinta en 400. Detectado de paso en la Fase 1; no se toca.
