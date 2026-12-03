@@ -157,3 +157,46 @@ export function metricas(ruta: string): Metricas {
     capHeight: v2 ? os2.readInt16BE(88) : null,
   };
 }
+
+/** Puntos de código que la fuente cubre, leídos de su `cmap` (subtablas de formato 4 y 12). */
+export function cobertura(ruta: string): Set<number> {
+  const cmap = leerTablas(ruta).get('cmap')!;
+  const n = cmap.readUInt16BE(2);
+  const cps = new Set<number>();
+  for (let i = 0; i < n; i++) {
+    const off = cmap.readUInt32BE(4 + i * 8 + 4);
+    const fmt = cmap.readUInt16BE(off);
+    if (fmt === 4) {
+      const segs = cmap.readUInt16BE(off + 6) / 2;
+      const ends = off + 14;
+      const starts = ends + segs * 2 + 2;
+      const deltas = starts + segs * 2;
+      const ranges = deltas + segs * 2;
+      for (let s = 0; s < segs; s++) {
+        const fin = cmap.readUInt16BE(ends + s * 2);
+        const ini = cmap.readUInt16BE(starts + s * 2);
+        const delta = cmap.readInt16BE(deltas + s * 2);
+        const rOff = cmap.readUInt16BE(ranges + s * 2);
+        for (let c = ini; c <= fin && c !== 0xffff; c++) {
+          let g: number;
+          if (rOff === 0) g = (c + delta) & 0xffff;
+          else {
+            const p = ranges + s * 2 + rOff + (c - ini) * 2;
+            g = cmap.readUInt16BE(p);
+            if (g !== 0) g = (g + delta) & 0xffff;
+          }
+          if (g !== 0) cps.add(c);
+        }
+      }
+    } else if (fmt === 12) {
+      const grupos = cmap.readUInt32BE(off + 12);
+      for (let gI = 0; gI < grupos; gI++) {
+        const p = off + 16 + gI * 12;
+        const ini = cmap.readUInt32BE(p);
+        const fin = cmap.readUInt32BE(p + 4);
+        for (let c = ini; c <= fin; c++) cps.add(c);
+      }
+    }
+  }
+  return cps;
+}

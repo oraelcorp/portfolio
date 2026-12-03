@@ -62,6 +62,8 @@ Hallazgos de la Fase 0 que **corrigen** el spec: ./recon/sections.md y ./recon/d
 - `node scripts/capture-cta.ts` — tira + vídeo del hover del CTA + comparación del hueco a ambos lados
 - `node scripts/record-work.ts` — graba un VÍDEO de la pill entrando desde 4 direcciones (screenshots/work-genie.webm)
 - `node scripts/contact-sheet.ts <dir> <salida.png> [cols]` — mosaico de PNG sueltos (el ffmpeg de Playwright no trae `tile`)
+- `FUENTES=<dir> node scripts/tune-tracking.ts` — barre y MIDE el interletrado de Inter 4 que iguala el ancho de h1/h2/h3 de la referencia
+- `npm run verify -- check-fuente-sitio` — saltos de línea, cuerpo con opsz automático y bytes de fuente de nuestro sitio; compara la corrida «antes» con la «después»
 - `FUENTES=<dir> npm run verify -- compare-fuentes` — candidatas libres contra Aktiv Grotesk en el h1 de la referencia: ancho, altura de x y de H por píxeles, superposición y hero con cada una (`scripts/lib/woff2.ts` lee ejes y métricas OS/2 de un WOFF2 sin dependencias)
 
 **Los scripts levantan el preview con `scripts/lib/preview.ts`, nunca con `spawn('npx', …, { shell: true })`:**
@@ -97,7 +99,7 @@ Las capturas estáticas no bastan para juzgar interacción: para nav/menú/prelo
 `--bg #141314` · `--fg #EEEEEE` · `--fg-muted #818081` · `--fg-dim #696869`
 `--bg-light #EDEDED` · `--card-light #F6F6F5` · `--fg-on-light #141314`
 `--accent #39FF6A` (verde terminal, único acento) · `--accent-on-light #0B5F27` · `--accent-ink #0F0E0E`
-Display lh 1.1 / ls −0.035em · H2 peso 500 ls −0.05em · **mono con tracking NEGATIVO (−0.02em)** · `--radius: 0`
+Display lh 1.1 / ls −0.0175em · H2 peso 500 ls −0.0385em · H3 ls −0.0095em (re-medidos para Inter 4; la referencia usa −0.035/−0.05/−0.025 con Aktiv, ver Decisiones 2026-12-03) · **mono con tracking NEGATIVO (−0.02em)** · `--radius: 0`
 
 ## Decisiones
 
@@ -499,6 +501,12 @@ desviaciones deliberadas de la fidelidad estricta. **No revertirlos "por fidelid
   - **Rojo-verde, uno por uno.** Un check que ya no detecta nada es peor que uno frágil, así que a cada uno se le metió una regresión REAL y se comprobó que falla: wordmark que no cambia, cartel con el relleno desproporcionado (proporción 2.11 contra 3.90), eje del genie clavado en horizontal, nav con fondo sólido, pill forzada visible en táctil, y el retrato sin escuchar el clic. **Los seis fallaron cuando debían y volvieron a verde al revertir.**
   - **Dos trampas del propio rojo-verde, anotadas porque cuestan una corrida cada una:** una regresión inyectada al PRINCIPIO de una regla CSS no hace nada si la propiedad se vuelve a declarar más abajo en el mismo bloque —pasó con el nav (`background-color: transparent` en la línea 17) y con el cartel (`padding: 4px 8px`)—; y quitar la guarda `!isTouch()` de la pill **no** la activa, porque sigue oculta hasta que recibe `data-ready`. Para probar un check hay que llevar al producto al estado observable que el check dice cazar, no a uno parecido.
   - **Estado tras el barrido:** `check-phase2` 33/33 · `check-work` 20/20 · `check-touch` 6/6 · `check-phase4` 21/21 · `check-phase3` 14/14 · `check-phase8` TODO OK · lint 0.
+
+- **[2026-12-03] Inter 3 → Inter 4 con tamaño óptico, y el interletrado de los titulares RE-MEDIDO · Decisión de Javier en la rama `exp/aktiv-barras-parallax` (Fase 1), elegida entre cuatro candidatas libres medidas contra Aktiv Grotesk** (`compare-fuentes.ts`; Geist y Hanken rematan la "l" con cola y Aktiv no).
+  - **Archivo:** `public/fonts/inter-4-var.woff2` (subconjunto latino de Fontsource 5.3.0, ejes `opsz` 14–32 y `wght` 100–900, OFL en `public/fonts/Inter-OFL.txt`). Nombre nuevo a propósito: con el mismo nombre una caché podría seguir sirviendo Inter 3. **Cobertura comprobada:** cubre los mismos 230 puntos de código que el archivo anterior y todo el texto del sitio salvo `✦` y `→`, que **tampoco** estaban en el viejo.
+  - **El tamaño óptico lo pone el navegador** (`font-optical-sizing: auto`, por defecto): `opsz` = tamaño en px, topado en 32. Medido: a 87 y 60 px el ancho coincide exactamente con `opsz 32` forzado; el cuerpo de 16 px queda a **−0.96 %** del Inter de texto (`opsz 14`) y a +8.4 % del Display, o sea que se sigue leyendo como Inter normal.
+  - **Interletrado medido, no calculado** (`tune-tracking.ts`, barrido renderizado en la página de la referencia): display **−0.035 → −0.0175em**, h2 **−0.05 → −0.0385em**, h3 **−0.025 → −0.0095em**. Con Inter 3 los titulares salían un 5.4–7.5 % anchos; con Inter 4 y el interletrado viejo, un 2.4–4.2 % estrechos; con el nuevo, a ±0.05 % de Aktiv. **Los valores de la referencia ya no son los nuestros:** si algún día cambia la fuente, el interletrado se vuelve a medir, no se copia de la referencia.
+  - **Coste:** +24.7 KB de fuente descargada (119.5 → 144.2 KB). Lighthouse Performance 92–94 antes (4 corridas, una de ellas en un worktree del commit anterior) y 91–92 después (3 corridas): ~1 punto, dentro del solape de la varianza de esta máquina.
 
 ## Progreso
 

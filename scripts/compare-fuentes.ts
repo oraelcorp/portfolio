@@ -36,7 +36,8 @@ interface Fuente {
 }
 
 const CANDIDATAS: Fuente[] = [
-  { id: 'inter-actual', nombre: 'Inter actual (3.x)', archivo: resolve('public/fonts/inter-var.woff2') },
+  // El Inter 3 salió de public/fonts en la Fase 1; como línea base se lee de la carpeta de fuentes.
+  { id: 'inter-actual', nombre: 'Inter 3.x (antes)', archivo: join(DIR, 'inter3/inter-var.woff2') },
   {
     id: 'inter-display',
     nombre: 'Inter Display (4, opsz 32)',

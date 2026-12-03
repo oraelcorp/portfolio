@@ -38,7 +38,7 @@
     --ff-pixel: 'Silkscreen', var(--ff-mono);
 
     /* Escala fluida: los máximos reproducen las medidas reales a 1440 px */
-    --fs-display: clamp(2.75rem, 6.1vw, 6rem); /* 87.8px @1440 · lh 1.1 · ls -.035em */
+    --fs-display: clamp(2.75rem, 6.1vw, 6rem); /* 87.8px @1440 · lh 1.1 */
     --fs-h2: clamp(2.25rem, 4.2vw, 4rem); /* 60.5px @1440 */
     --fs-h3: clamp(1.5rem, 2.2vw, 2.25rem); /* 31.7px @1440 */
     --fs-body: 1rem; /* 16/24 */
@@ -66,9 +66,12 @@
     --lh-h3: 1.25;
     --lh-body: 1.5;
 
-    --ls-display: -0.035em;
-    --ls-h2: -0.05em;
-    --ls-h3: -0.025em;
+    /* La referencia usa −0.035 / −0.05 / −0.025 con Aktiv Grotesk. Con Inter 4 en tamaño óptico
+       Display esos valores dejaban los titulares un 2.4–4.2 % estrechos; estos son los MEDIDOS
+       que igualan su ancho dentro de ±0.05 % (`scripts/tune-tracking.ts`, exp-aktiv Fase 1). */
+    --ls-display: -0.0175em;
+    --ls-h2: -0.0385em;
+    --ls-h3: -0.0095em;
     --ls-mono: -0.02em; /* la referencia usa tracking NEGATIVO en mono, no positivo */
 
     /* ---- Espaciado y layout ---- */
