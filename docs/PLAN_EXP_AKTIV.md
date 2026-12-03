@@ -1,0 +1,56 @@
+Vamos a trabajar un experimento por fases. Las reglas importan más que la velocidad:
+
+REGLAS
+
+- Todo se hace en la rama `exp/aktiv-barras-parallax`, creada desde main. No toques main ni hagas merge.
+- Antes de empezar, guarda este prompt completo en `docs/PLAN_EXP_AKTIV.md` y agrégale al final una sección "Bitácora". Al inicio de CADA fase vuelve a leer ese archivo.
+- Haz UNA fase a la vez. Al terminarla: commit en la rama, una línea en la Bitácora y un reporte con este formato:
+  (1) qué cambiaste y en qué archivos, (2) números medidos de la referencia vs los nuestros, (3) rutas de capturas o videos, (4) dudas o desviaciones.
+  Después DETENTE y espera a que te escriba "sigue". No empieces la siguiente fase por tu cuenta.
+- Mide antes de cambiar. Si un número de este plan no coincide con lo que mides en good-fella.com, gana tu medición; repórtalo.
+- Verifica viendo, no suponiendo: capturas o video lado a lado de la referencia y del nuestro (scripts/ ya tiene herramientas para eso).
+
+FASE 0 — Contexto (no cambies código)
+Crea la rama y el archivo del plan. Lee BarWipe.ts, barwipe.css, heroIntro.ts, hero.css, tokens.css, typography.css, SplitReveal.ts, recon/texto-entrada.txt, recon/tipografia.txt y el hero de recon/page-1440.html (fíjate en data-brand-rect, data-fg-rect y .split-line-mask). Resume en máximo 12 líneas cómo entra hoy el hero, qué hace distinto la referencia y qué scripts vas a reutilizar.
+
+FASE 1 — Aktiv Grotesk
+Mi Web Project de Adobe Fonts: <PEGA AQUÍ>. Si está vacío, detente y pídemelo.
+
+- Agrégalo en index.html con preconnect a use.typekit.net y p.typekit.net. La licencia exige cargarlo con el código de Adobe: NO descargues ni alojes la fuente.
+- Cambia --ff-sans a 'aktiv-grotesk' con Inter de respaldo. No borres inter-var.woff2.
+- Display/h1 en peso 400; h2/h3 en 500 (como la referencia).
+- Mide con recon-tipografia: tamaño, interlineado, interletrado y ancho por línea del h1, h2 y h3 contra la referencia (tolerancia 0.5 px).
+- Capturas del hero a 1440/1024/390: ¿cambió algún salto de línea?
+- Lighthouse antes y después.
+
+FASE 2 — Barrido del titular
+La mecánica y las constantes T de BarWipe.ts se quedan. Cambia solo esto:
+
+1. La segunda barra es del color del TEXTO de la sección (var(--on-surface)), no del fondo. La referencia usa bg-foreground: #EDEDED sobre oscuro. Hoy en el hero es invisible.
+2. Las barras sobresalen 0.1em en los 4 lados (inset: -0.1em).
+3. Mide el desfase entre líneas en el H1 de la referencia (adapta recon-texto.ts a data-line 0 y 1; mi video da ~0.13 s) y usa ese valor.
+4. En el hero, las líneas son explícitas (inline-block + nowrap + <br>, como la referencia), sin autoSplit.
+5. La animación arranca después de document.fonts.ready.
+   Verifica con un video a 60 fps lado a lado, con cuadros a 0.15/0.30/0.50/0.70/0.90 s. Debe verse naranja → gris claro → naranja → texto. Con reduced-motion el texto se ve sin barras.
+
+FASE 3 — Entrada del resto del hero
+En la referencia, el subtítulo entra por líneas dentro de .split-line-mask (overflow: clip), de translateY(100%) a 0, sin fade. Según mi video arranca ~0.12 s después del h1 y dura ~0.5 s. Hoy el nuestro es fade + y:20, delay 0.7 s, dura 1.2 s.
+Muestrea a 60 Hz el subtítulo, los botones y la fila de clientes de la referencia (inicio, duración, ease y desfase respecto al h1), dame la tabla de diferencias y ajusta heroIntro.ts (reutiliza SplitReveal.ts si sirve). Al final lista qué otros párrafos del sitio usan .split-line-mask en la referencia y no en el nuestro, pero NO los cambies.
+
+FASE 4 — Posiciones del hero (solo medir)
+Compara a 1440/1024/390 la caja (top, left, ancho, alto) del h1, el subtítulo, los botones y los clientes, más los espacios entre ellos y hasta el borde inferior. Dame la tabla y propón cambios de CSS. NO apliques nada: te digo cuáles.
+
+FASE 5 — Parallax del hero
+Primero mide: en la referencia, haz scroll de 0 al alto del hero en pasos de 50 px y lee el transform de .grid-container dentro de [data-page-builder-section="heroSection"], el del retrato y la opacidad de ambos. Mi video sugiere que el contenido se mueve a ~65% de la velocidad del scroll (+0.35 × scroll). Dime si es lineal y qué pasa en móvil.
+Luego implementa: un contenedor interno del hero animado con un ScrollTrigger con scrub (de top top a bottom top), con el hero en overflow: hidden para que la sección stats pase encima. El canvas ya tiene yPercent 15: si la referencia no mueve el retrato aparte, quítalo para que no se duplique. Debe funcionar con Lenis y apagarse con reduced-motion. Verifica con capturas a las mismas posiciones de scroll.
+
+FASE 6 — Cierre
+npm run lint, npm run verify y Lighthouse. Resumen del diff contra main, capturas finales a 1440/390 y lista de las desviaciones que queden. No hagas merge.
+
+Empieza por la FASE 0.
+
+---
+
+## Bitácora
+
+- **2026-12-02 · Fase 0** — rama creada desde `main` (edeba3f) y plan guardado. Sin cambios de código. Desviación: el `yPercent 15` del retrato solo existe en el motor Canvas 2D (fallback); el motor WebGL, que es el de por defecto, no tiene parallax propio.
