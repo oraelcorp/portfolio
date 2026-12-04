@@ -26,7 +26,11 @@ import { prefersReducedMotion, type Module } from '../core/utils.ts';
 export interface BarWipeOptions {
   /** Si se omite, entra al llegar al 80 % del viewport, como el resto de reveals (§6.7). */
   trigger?: 'scroll' | 'manual';
-  /** Retardo entre líneas. En el H1 de la referencia MIDE 0.15 s (`recon-texto.ts --h1`). */
+  /**
+   * Retardo entre líneas. MEDIDO 0.15 s en el H1 de la referencia (`recon-texto.ts --h1`) y en sus
+   * h2 de dos líneas, "Selected / work." y "Common / questions" (`ajustar-barrido.ts`,
+   * SOLO=lineas: 150.0 ms en las 6 corridas). Por eso es el valor por defecto.
+   */
   stagger?: number;
   delay?: number;
   /** Escala global del tiempo. 1 = los tiempos medidos tal cual. */
@@ -99,7 +103,7 @@ function montarLinea(linea: HTMLElement): Linea {
  * (el hero lo necesita: espera a que el preloader arranque su salida).
  */
 export function barWipe(el: HTMLElement, options: BarWipeOptions = {}): BarWipeHandle {
-  const { trigger = 'scroll', stagger = 0.08, delay = 0, escala = 1 } = options;
+  const { trigger = 'scroll', stagger = 0.15, delay = 0, escala = 1 } = options;
 
   if (prefersReducedMotion()) {
     // §6.14: sin animación, estado final directo y el texto visible.

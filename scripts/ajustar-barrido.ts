@@ -259,6 +259,136 @@ function eventos(ms: Muestra[]): Record<string, number> {
 }
 
 // ------------------------------------------------------------------ main
+// ------------------------------------------------------------------ modo SOLO=lineas
+// Desfase entre las líneas de un h2 de DOS líneas ("Selected / work.", "Common / questions"):
+// el de "How we work." es de una sola y no lo dice. Se alinean las curvas de scaleX de la línea
+// 1 con las de la 0 (acento y segunda barra a la vez), con interpolación: no depende de la
+// cadencia del monitor.
+/** `H2="Let's,Common"` cambia la lista (el nuestro de dos líneas es "Let's build / something."). */
+const H2_DOS = (process.env.H2 ?? 'Selected,Common').split(',');
+/** Ancho del viewport en este modo; el nuestro parte los h2 por ancho y a 1440 caben en una. */
+const ANCHO = Number(process.env.ANCHO ?? 1440);
+/** `SIN_REF=1`: solo el nuestro (p. ej. a un ancho en que sus h2 sí ocupan dos líneas). */
+const SIN_REF = process.env.SIN_REF === '1';
+
+async function grabarDosLineas(browser: Browser, url: string): Promise<Record<string, Muestra[][]>> {
+  const out: Record<string, Muestra[][]> = Object.fromEntries(H2_DOS.map((t) => [t, []]));
+  for (let c = 0; c < CORRIDAS; c++) {
+    const ctx = await browser.newContext({ viewport: { width: ANCHO, height: ANCHO < 600 ? 844 : 900 } });
+    const page = await ctx.newPage();
+    await page.addInitScript(RELOJ_LENTO(LENTO));
+    await page.addInitScript(SONDA);
+    await page.goto(url, { waitUntil: 'load', timeout: 90_000 });
+    await page.bringToFront();
+    // Que el hero haya terminado: mientras el preloader está, el scroll está bloqueado, y con el
+    // reloj ×6 eso son ~20 s reales. Se espera a que la línea 1 del H1 tenga el texto encendido.
+    await page.waitForFunction(
+      () => {
+        const t = document.querySelector(
+          'h1 [data-line="1"] [data-line-inner], [data-hero-title] [data-line="1"] .barwipe__t',
+        );
+        return !!t && getComputedStyle(t).opacity === '1';
+      },
+      null,
+      { timeout: 180_000, polling: 500 },
+    );
+    await sleep(6000);
+    for (const texto of H2_DOS) {
+      // La referencia tiene cada h2 DOS veces (versión de escritorio y de móvil, una oculta): se
+      // toma la que se ve.
+      await page.evaluate(`(() => {
+        const h = [...document.querySelectorAll('h2')].find((e) => e.textContent.trim().startsWith(${JSON.stringify(texto)}) && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden');
+        window.__h2 = h;
+        window.__grabar(() => window.__h2);
+        const r = h.getBoundingClientRect();
+        window.scrollTo(0, window.scrollY + r.top - innerHeight * 0.5);
+      })()`);
+      out[texto]!.push(await esperarFin(page));
+      await sleep(500);
+    }
+    await ctx.close();
+    console.log(`   corrida ${c + 1}/${CORRIDAS} (${url.includes('good-fella') ? 'referencia' : 'nuestro'})`);
+  }
+  return out;
+}
+
+/** Desfase (ms) que superpone la línea 1 sobre la 0, con las dos barras a la vez. */
+function desfaseLineas(ms: Muestra[]): { lineas: number; d: number } {
+  const lineas = Math.max(...ms.map((m) => m.l.length));
+  if (lineas < 2) return { lineas, d: NaN };
+  const serie = (i: number, k: 'b' | 'f'): Array<[number, number]> =>
+    ms.filter((m) => m.l[i] && m.l[i]!.b >= 0).map((m) => [m.t, m.l[i]![k]]);
+  const en = (s: Array<[number, number]>, t: number): number => {
+    if (t <= s[0]![0]) return s[0]![1];
+    for (let j = 1; j < s.length; j++)
+      if (s[j]![0] >= t) {
+        const [ta, va] = s[j - 1]!;
+        const [tb, vb] = s[j]!;
+        return va + ((t - ta) / (tb - ta)) * (vb - va);
+      }
+    return s[s.length - 1]![1];
+  };
+  const b0 = serie(0, 'b');
+  const f0 = serie(0, 'f');
+  const b1 = serie(1, 'b');
+  const f1 = serie(1, 'f');
+  let mejor = { d: NaN, e: Infinity };
+  for (let d = 0; d <= 400; d += 0.5) {
+    let e = 0;
+    for (let j = 0; j < b1.length; j++) {
+      const t = b1[j]![0] - d;
+      e += Math.abs(b1[j]![1] - en(b0, t)) + Math.abs(f1[j]![1] - en(f0, t));
+    }
+    if (e < mejor.e) mejor = { d, e };
+  }
+  return { lineas, d: mejor.d };
+}
+
+if (SOLO === 'lineas') {
+  try {
+    const browser = await chromium
+      .launch({ channel: 'chrome', headless: false })
+      .catch(() => chromium.launch({ headless: false }));
+    const ref = SIN_REF ? {} : await grabarDosLineas(browser, REF);
+    const preview = startPreview(PUERTO);
+    for (let i = 0; i < 60; i++) {
+      try {
+        if ((await fetch(preview.url)).ok) break;
+      } catch {
+        /* aún no */
+      }
+      await sleep(400);
+    }
+    const nuestro = await grabarDosLineas(browser, preview.url);
+    preview.stop();
+    await browser.close();
+    say(`== DESFASE ENTRE LÍNEAS DE LOS h2 DE DOS LÍNEAS · reloj ×6, ${ANCHO} px ==`);
+    for (const [nombre, g] of [
+      ['referencia', ref as Record<string, Muestra[][]>],
+      ['nuestro', nuestro],
+    ] as const)
+      for (const texto of H2_DOS) {
+        if (!g[texto]) continue;
+        const r = g[texto].map(desfaseLineas);
+        say(
+          `   ${nombre.padEnd(10)} "${texto}…": ${r[0]?.lineas} líneas · desfase ${r.map((x) => x.d.toFixed(1)).join(' · ')} ms · mediana ${med(r.map((x) => x.d)).toFixed(1)}`,
+        );
+      }
+    const sufijo = `${ANCHO}${SIN_REF ? '-nuestro' : ''}`;
+    writeFileSync(resolve('recon', `barrido-lineas-h2-${sufijo}.txt`), L.join('\n'), 'utf8');
+    writeFileSync(
+      resolve('recon', `barrido-lineas-h2-${sufijo}.json`),
+      JSON.stringify({ ref, nuestro }),
+      'utf8',
+    );
+  } catch (e) {
+    console.error('FATAL:', e);
+    process.exitCode = 1;
+  } finally {
+    process.exit(process.exitCode ?? 0);
+  }
+}
+
 try {
   if (SOLO !== 'ajuste') {
     const browser = await chromium
