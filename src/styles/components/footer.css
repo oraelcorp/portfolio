@@ -97,7 +97,10 @@
     font-size: var(--fs-footer);
     font-weight: 500;
     line-height: 0.8;
-    letter-spacing: -0.045em;
+    /* Era −0.045em con Inter 3. Con Inter 4 (opsz Display) ese valor estrechaba un 6.7 %; este
+       es el MEDIDO que conserva el ancho (`scripts/tune-tracking-sueltos.ts`, exp-aktiv). La
+       referencia no da un valor que copiar: su "GoodFella" gigante es un SVG, no texto. */
+    letter-spacing: -0.01em;
     color: var(--surface-elev);
     text-align: center;
     user-select: none;

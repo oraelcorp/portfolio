@@ -25,7 +25,9 @@
     font-size: clamp(2.5rem, 5vw, 4.5rem);
     font-weight: 400;
     line-height: 1;
-    letter-spacing: -0.04em;
+    /* Era −0.04em con Inter 3. Con Inter 4 (opsz Display) ese valor estrechaba un 4.7 %; este
+       es el MEDIDO que conserva el ancho (`scripts/tune-tracking-sueltos.ts`, exp-aktiv). */
+    letter-spacing: -0.0115em;
   }
 
   .stats__label {
