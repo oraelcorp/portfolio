@@ -1,13 +1,40 @@
-// src/sections/heroIntro.ts — entrada del hero solapada con la salida del preloader (§6.4). Fase 4.
-// Cierra la deuda que quedó de la Fase 2: el titular arranca cuando el overlay EMPIEZA su wipe,
-// así el texto aparece por debajo mientras el acento se va, en vez de después.
+// src/sections/heroIntro.ts — entrada del hero tras el preloader (§6.4).
+//
+// Todo lo de aquí está MEDIDO en la referencia con el reloj ×6 (`scripts/recon-hero-entrada.ts`
+// → recon/hero-entrada.txt, 3 corridas), en tiempo relativo al arranque de la barra de acento
+// del H1. Hasta la Fase 3 de exp-aktiv el hero arrancaba cuando el overlay EMPEZABA a irse, y como
+// el overlay es del color de la barra, el primer tercio del barrido quedaba tapado.
 
 import { gsap } from '../core/gsap.ts';
 import { prefersReducedMotion, type Module } from '../core/utils.ts';
 import { barWipe } from '../components/BarWipe.ts';
+import { splitReveal } from '../components/SplitReveal.ts';
 
-/** `exiting` es el momento en que el preloader arranca su salida. */
-export function initHeroIntro(exiting: Promise<void>): Module {
+/** Tiempos medidos, en segundos. */
+const H = {
+  /** Del preloader fuera del todo al arranque de la barra de acento del H1. */
+  hueco: 0.39,
+  /** Desfase entre las dos líneas del H1 (Fase 2: 150.0 ms en 3 corridas). */
+  h1Lineas: 0.15,
+  /** Subtítulo: líneas en `.split-line-mask`, de translateY(100 %) a 0, SIN fundido. */
+  sub: 0.15,
+  subLineas: 0.05,
+  subDur: 0.8,
+  /** Botones: el bloque entero sube 20 px y aparece. */
+  botones: 0.3,
+  botonesDur: 0.6,
+  /** Clientes: cada logo sube 20 px y aparece, uno tras otro. */
+  clientes: 0.5,
+  clientesUno: 0.08,
+  clientesDur: 0.5,
+  /** Lo que suben botones y clientes, en px (20 en la referencia, en los dos casos). */
+  y: 20,
+} as const;
+/** El mismo en las tres piezas: `power3.out`, RMS ≤ 0.004 contra las curvas reales. */
+const EASE = 'power3.out';
+
+/** `done` es el momento en que el overlay del preloader ya se ha ido del todo. */
+export function initHeroIntro(done: Promise<void>): Module {
   const title = document.querySelector<HTMLElement>('[data-hero-title]');
   const sub = document.querySelector<HTMLElement>('[data-hero-sub]');
   const actions = document.querySelector<HTMLElement>('[data-hero-actions]');
@@ -16,49 +43,56 @@ export function initHeroIntro(exiting: Promise<void>): Module {
   if (!title) return { destroy() {} };
 
   const reduced = prefersReducedMotion();
-  // El titular entra con el BARRIDO DE DOS BARRAS medido en la referencia
-  // (`recon/texto-entrada.txt`, mecánica en `components/BarWipe.ts`). Sustituye al revelado por
-  // líneas enmascaradas que había: no es un cambio de gusto, es que la referencia no desliza el
-  // texto — lo imprime detrás de una barra.
-  //
-  // `stagger` MEDIDO en el H1 de la referencia: 150 ms entre la línea 0 y la 1 en tres corridas
-  // con el reloj ×6 (`node scripts/recon-texto.ts --h1` → recon/texto-entrada-h1.txt).
-  const reveal = barWipe(title, { trigger: 'manual', stagger: 0.15 });
-
-  const rest = [sub, actions].filter((el): el is HTMLElement => el !== null);
+  // El titular entra con el BARRIDO DE DOS BARRAS (`components/BarWipe.ts`).
+  const reveal = barWipe(title, { trigger: 'manual', stagger: H.h1Lineas });
+  // El subtítulo, por líneas enmascaradas. `splitReveal` ya resuelve el reduced-motion.
+  const subReveal = sub
+    ? splitReveal(sub, {
+        trigger: 'manual',
+        desde: 100,
+        duration: H.subDur,
+        ease: EASE,
+        stagger: H.subLineas,
+      })
+    : null;
 
   if (reduced) {
     // Sin animación: todo en su estado final (§6.14)
-    gsap.set([...rest, ...clients], { autoAlpha: 1, y: 0 });
+    gsap.set([actions, ...clients].filter(Boolean), { autoAlpha: 1, y: 0 });
     return {
       destroy() {
         reveal.destroy();
+        subReveal?.destroy();
       },
     };
   }
 
   // Estado inicial antes de que el preloader se vaya
-  gsap.set(rest, { autoAlpha: 0, y: 20 });
-  gsap.set(clients, { autoAlpha: 0 });
+  if (actions) gsap.set(actions, { autoAlpha: 0, y: H.y });
+  gsap.set(clients, { autoAlpha: 0, y: H.y });
 
   let tl: gsap.core.Timeline | null = null;
 
   // Tras las fuentes, no solo tras el preloader: las barras miden la caja de cada línea, y con la
   // fuente de respaldo la caja es otra.
-  void Promise.all([exiting, document.fonts.ready]).then(() => {
-    reveal.play();
-
-    tl = gsap.timeline();
-    tl.to(rest[0] ?? {}, { autoAlpha: 1, y: 0, duration: 1.2, ease: 'silk' }, 0.7)
-      .to(rest[1] ?? {}, { autoAlpha: 1, y: 0, duration: 1.2, ease: 'silk' }, 0.95)
-      .to(clients, { autoAlpha: 1, duration: 0.9, ease: 'none', stagger: 0.1 }, 1.2);
+  void Promise.all([done, document.fonts.ready]).then(() => {
+    // Una sola línea de tiempo con el hueco medido como retardo: así todo cuelga del mismo cero.
+    tl = gsap.timeline({ delay: H.hueco });
+    tl.call(() => reveal.play(), undefined, 0).call(() => subReveal?.play(), undefined, H.sub);
+    if (actions) tl.to(actions, { autoAlpha: 1, y: 0, duration: H.botonesDur, ease: EASE }, H.botones);
+    tl.to(
+      clients,
+      { autoAlpha: 1, y: 0, duration: H.clientesDur, ease: EASE, stagger: H.clientesUno },
+      H.clientes,
+    );
   });
 
   return {
     destroy() {
       tl?.kill();
       reveal.destroy();
-      gsap.killTweensOf([...rest, ...clients]);
+      subReveal?.destroy();
+      gsap.killTweensOf([actions, ...clients].filter(Boolean));
     },
   };
 }

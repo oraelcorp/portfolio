@@ -41,9 +41,14 @@ async function assetsReady(): Promise<void> {
 }
 
 export interface Preloader extends Module {
-  /** Resuelve cuando el overlay ARRANCA su salida: aquí entra el hero, por debajo (§6.1). */
+  /**
+   * Resuelve cuando el overlay ARRANCA su salida. El hero ya no cuelga de aquí sino de `done`
+   * (exp-aktiv, Fase 3: la referencia deja un hueco medido tras irse el overlay); se conserva
+   * para quien necesite el instante en que empieza el wipe.
+   */
   readonly exiting: Promise<void>;
-  /** Resuelve cuando el overlay ya se ha ido: aquí arranca el barrido del retrato (§6.3). */
+  /** Resuelve cuando el overlay ya se ha ido: aquí arrancan el barrido del retrato (§6.3) y,
+      tras el hueco medido, la entrada del hero. */
   readonly done: Promise<void>;
 }
 

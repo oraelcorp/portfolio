@@ -1,5 +1,6 @@
-// src/components/SplitReveal.ts — revelado de titulares línea a línea con SplitText (§6.4). Fase 4.
-// La referencia usa type:"lines" (confirmado en Fase 0), no palabras sueltas.
+// src/components/SplitReveal.ts — revelado de texto línea a línea con SplitText (§6.4). Fase 4.
+// La referencia usa type:"lines" (confirmado en Fase 0), no palabras sueltas. Desde la Fase 3 de
+// exp-aktiv lo usa el subtítulo del hero; los titulares de sección van con BarWipe.
 //
 // Se usa `autoSplit: true`: SplitText rehace la división al cambiar el ancho o al cargar las
 // fuentes, y `onSplit` devuelve el tween para que GSAP lo mate y lo recree solo. Eso cubre lo
@@ -14,8 +15,13 @@ export interface SplitRevealOptions {
   delay?: number;
   stagger?: number;
   duration?: number;
-  /** Ease con nombre. El hero usa "silk", más suave que "main". */
+  /** Ease con nombre. */
   ease?: string;
+  /**
+   * De dónde sale cada línea, en % de su alto. 110 por defecto (el margen tapa los rasgos que
+   * bajan de la línea); el subtítulo del hero usa 100, que es lo MEDIDO en la referencia.
+   */
+  desde?: number;
 }
 
 export interface SplitRevealHandle extends Module {
@@ -27,7 +33,14 @@ export interface SplitRevealHandle extends Module {
  * Revela un titular por líneas enmascaradas. Devuelve un handle para poder dispararlo a mano.
  */
 export function splitReveal(el: HTMLElement, options: SplitRevealOptions = {}): SplitRevealHandle {
-  const { trigger = 'scroll', delay = 0, stagger = 0.08, duration = 1.1, ease = 'main' } = options;
+  const {
+    trigger = 'scroll',
+    delay = 0,
+    stagger = 0.08,
+    duration = 1.1,
+    ease = 'main',
+    desde = 110,
+  } = options;
   const reduced = prefersReducedMotion();
 
   if (reduced) {
@@ -43,12 +56,15 @@ export function splitReveal(el: HTMLElement, options: SplitRevealOptions = {}): 
   split = SplitText.create(el, {
     type: 'lines',
     mask: 'lines',
+    // Mismas clases que la referencia: SplitText nombra la máscara "<clase>-mask", así que salen
+    // `.split-line` dentro de `.split-line-mask` (con overflow: clip), igual que allí.
+    linesClass: 'split-line',
     autoSplit: true,
     // aria "auto" deja el texto original accesible aunque se trocee en <div>s
     aria: 'auto',
     onSplit(self) {
       const tween = gsap.from(self.lines, {
-        yPercent: 110,
+        yPercent: desde,
         duration,
         ease,
         stagger,
@@ -78,7 +94,7 @@ export function splitReveal(el: HTMLElement, options: SplitRevealOptions = {}): 
       if (lines.length === 0) return;
       gsap.fromTo(
         lines,
-        { yPercent: 110 },
+        { yPercent: desde },
         { yPercent: 0, duration, ease, stagger, delay: delay + extraDelay, overwrite: true },
       );
     },

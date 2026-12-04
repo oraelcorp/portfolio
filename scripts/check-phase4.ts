@@ -93,7 +93,8 @@ async function testHeroIntro(browser: Browser): Promise<void> {
         if (overlayGoneAt < 0 && !document.querySelector('[data-preloader]')) {
           overlayGoneAt = performance.now() - t0;
         }
-        if (overlayGoneAt > 0 || performance.now() - t0 > 9000) done();
+        // Desde exp-aktiv Fase 3 el titular arranca DESPUÉS del overlay: hay que esperar a los dos.
+        if ((overlayGoneAt > 0 && titleMovedAt > 0) || performance.now() - t0 > 12000) done();
         else requestAnimationFrame(tick);
       };
       requestAnimationFrame(tick);
@@ -102,10 +103,17 @@ async function testHeroIntro(browser: Browser): Promise<void> {
     return { titleMovedAt, overlayGoneAt };
   });
 
+  // CAMBIO DE CONTRATO (exp-aktiv, Fase 3, a petición de Javier): antes el titular tenía que
+  // moverse MIENTRAS se iba el overlay; como el overlay es del color de la barra, tapaba el
+  // arranque del barrido. La referencia deja un hueco MEDIDO de 0.39 s entre el overlay fuera y
+  // el arranque de la barra (`recon-hero-entrada.ts`). Este check detecta el cambio cuando la
+  // escala pasa de 0.02 (≈90 ms tras el arranque, por el power3.inOut), así que lo esperado es
+  // ~480 ms; se acepta del hueco (por debajo sería volver a solaparse) a hueco + 250.
+  const hueco = timeline.titleMovedAt - timeline.overlayGoneAt;
   check(
-    'el titular ya se está moviendo antes de que el overlay desaparezca',
-    timeline.titleMovedAt > 0 && timeline.titleMovedAt < timeline.overlayGoneAt,
-    `titular a ${Math.round(timeline.titleMovedAt)} ms · overlay fuera a ${Math.round(timeline.overlayGoneAt)} ms`,
+    'el titular arranca tras el hueco medido después de que se vaya el overlay (0.39 s)',
+    timeline.titleMovedAt > 0 && timeline.overlayGoneAt > 0 && hueco >= 390 && hueco <= 640,
+    `titular a ${Math.round(timeline.titleMovedAt)} ms · overlay fuera a ${Math.round(timeline.overlayGoneAt)} ms · diferencia ${Math.round(hueco)} ms`,
   );
 
   await sleep(1500);

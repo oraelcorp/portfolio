@@ -60,18 +60,24 @@ export function ajustarNombrado(
   d0: number,
 ): { s: number; d: number; err: number } {
   let best = { s: s0, d: d0, err: Infinity };
-  const paso = Math.max(4, Math.round(d0 / 120));
+  // De grueso a fino: rejilla de paso ~d0/30 y dos refinados alrededor del mejor.
+  const paso = Math.max(4, d0 / 30);
   for (let s = s0 - Math.max(120, d0 * 0.4); s <= s0 + 60; s += paso)
     for (let d = Math.max(40, d0 * 0.5); d <= d0 * 2.2 + 100; d += paso) {
       const err = rms(pts, e, s, d);
       if (err < best.err) best = { s, d, err };
     }
-  const g = best;
-  for (let s = g.s - paso; s <= g.s + paso; s += 0.5)
-    for (let d = g.d - paso; d <= g.d + paso; d += 0.5) {
-      const err = rms(pts, e, s, d);
-      if (err < best.err) best = { s, d, err };
-    }
+  for (const [radio, fino] of [
+    [paso, paso / 4],
+    [paso / 4, 0.5],
+  ] as const) {
+    const g = best;
+    for (let s = g.s - radio; s <= g.s + radio; s += fino)
+      for (let d = g.d - radio; d <= g.d + radio; d += fino) {
+        const err = rms(pts, e, s, d);
+        if (err < best.err) best = { s, d, err };
+      }
+  }
   return best;
 }
 
@@ -120,17 +126,17 @@ export function ajustarBezier(
   };
   let mejor: number[] = [];
   let err = Infinity;
+  // Tres arranques (simétrico, entrada lenta, salida lenta) bastan: los cinco de antes daban lo mismo.
   for (const ini of [
     [0.5, 0, 0.5, 1],
-    [0.42, 0, 0.58, 1],
-    [0.7, 0, 0.3, 1],
     [0.2, 0.6, 0.35, 1],
     [0.6, 0, 0.9, 0.5],
   ]) {
-    const x = nelderMead(f, [s0, d0, ...ini], [6, 12, 0.1, 0.1, 0.1, 0.1]);
+    const x = nelderMead(f, [s0, d0, ...ini], [6, 12, 0.1, 0.1, 0.1, 0.1], 600);
     const e = f(x);
     if (e < err) [mejor, err] = [x, e];
   }
+  if (mejor.length === 0) return { b: [NaN, NaN, NaN, NaN], s: NaN, d: NaN, err: NaN };
   const [s, d, ...b] = mejor as [number, number, ...number[]];
   return { b, s, d, err };
 }
@@ -158,11 +164,20 @@ export function ajustarCurva(pts: Punto[]): {
   ranking: Ajuste[];
   bez: { b: number[]; s: number; d: number; err: number };
 } {
-  const s0 = cruce(pts, 0.01, true);
-  const d0 = cruce(pts, 0.99, true, s0) - s0;
-  const todos = NOMBRES.map((n) => ({ ease: n, ...ajustarNombrado(pts, EASES[n]!, s0, d0) })).sort(
+  // Como mucho ~200 puntos: con el reloj ×6 una curva de 500 ms trae ~170 muestras, pero una
+  // ventana larga puede traer miles y el ajuste crece con ellas sin ganar precisión.
+  const paso = Math.max(1, Math.ceil(pts.length / 200));
+  const p = pts.filter((_, i) => i % paso === 0);
+  const s0 = cruce(p, 0.01, true);
+  const z = cruce(p, 0.99, true, s0);
+  const d0 = (Number.isFinite(z) ? z : (p[p.length - 1]?.[0] ?? NaN)) - s0;
+  if (p.length < 3 || !Number.isFinite(s0) || !(d0 > 0)) {
+    const nada = { ease: '¿?', s: NaN, d: NaN, err: NaN };
+    return { nombrado: nada, ranking: [], bez: { b: [NaN, NaN, NaN, NaN], s: NaN, d: NaN, err: NaN } };
+  }
+  const todos = NOMBRES.map((n) => ({ ease: n, ...ajustarNombrado(p, EASES[n]!, s0, d0) })).sort(
     (a, b) => a.err - b.err,
   );
   const nombrado = todos[0]!;
-  return { nombrado, ranking: todos.slice(0, 3), bez: ajustarBezier(pts, nombrado.s, nombrado.d) };
+  return { nombrado, ranking: todos.slice(0, 3), bez: ajustarBezier(p, nombrado.s, nombrado.d) };
 }

@@ -66,8 +66,10 @@ function boot(): void {
     initCtaButtons(),
     // El retrato espera a que el preloader salga del todo para su barrido (§6.3 punto 9)
     initAscii(preloader.done),
-    // El texto del hero entra ANTES, mientras el overlay se va (§6.1)
-    initHeroIntro(preloader.exiting),
+    // El texto del hero entra DESPUÉS de que el overlay se haya ido, con el hueco medido en la
+    // referencia (exp-aktiv, Fase 3): antes entraba mientras se iba y el overlay, del color de la
+    // barra, tapaba el arranque del barrido.
+    initHeroIntro(preloader.done),
     initReveals(),
     initMarquee(),
     initCounters(),
