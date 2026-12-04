@@ -114,7 +114,8 @@ function nav(): string {
 }
 
 function hero(): string {
-  const title = site.hero.title.map((line) => `<span class="hero__line">${esc(line)}</span>`).join(' ');
+  // Líneas explícitas, como el H1 de la referencia: el corte lo decide el copy, no el ancho.
+  const title = site.hero.title.map((line, i) => `<span data-line="${i}">${esc(line)}</span>`).join('<br>');
 
   const clients = site.clients.items.map((c) => `<span class="t-mono">${esc(c)}</span>`).join('');
 

@@ -22,6 +22,11 @@
     max-width: 14ch;
   }
 
+  /* Cada línea del titular es explícita y no se parte (whitespace-nowrap en la referencia). */
+  .hero__title [data-line] {
+    white-space: nowrap;
+  }
+
   .hero__sub {
     max-width: 38rem;
     color: var(--on-surface-muted);

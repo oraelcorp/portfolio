@@ -21,9 +21,9 @@ export function initHeroIntro(exiting: Promise<void>): Module {
   // líneas enmascaradas que había: no es un cambio de gusto, es que la referencia no desliza el
   // texto — lo imprime detrás de una barra.
   //
-  // `stagger` es lo único que NO sale de la medición: su h2 era de una sola línea, así que no
-  // había desfase entre líneas que medir. Se usa el 0.08 del resto de reveals del sitio.
-  const reveal = barWipe(title, { trigger: 'manual', stagger: 0.08 });
+  // `stagger` MEDIDO en el H1 de la referencia: 150 ms entre la línea 0 y la 1 en tres corridas
+  // con el reloj ×6 (`node scripts/recon-texto.ts --h1` → recon/texto-entrada-h1.txt).
+  const reveal = barWipe(title, { trigger: 'manual', stagger: 0.15 });
 
   const rest = [sub, actions].filter((el): el is HTMLElement => el !== null);
 
@@ -43,7 +43,9 @@ export function initHeroIntro(exiting: Promise<void>): Module {
 
   let tl: gsap.core.Timeline | null = null;
 
-  void exiting.then(() => {
+  // Tras las fuentes, no solo tras el preloader: las barras miden la caja de cada línea, y con la
+  // fuente de respaldo la caja es otra.
+  void Promise.all([exiting, document.fonts.ready]).then(() => {
     reveal.play();
 
     tl = gsap.timeline();

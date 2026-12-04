@@ -17,9 +17,10 @@
 
   /* Las dos barras cubren la caja de la línea. El `will-change` es deliberado: son dos capas que
      animan `transform` y sin él Chrome las repinta en cada frame junto con el texto de debajo. */
+  /* Sobresalen 0.1em por los cuatro lados: `-inset-x/y-[0.1em]` en la referencia. */
   .barwipe__b {
     position: absolute;
-    inset: 0;
+    inset: -0.1em;
     display: block;
     transform: scaleX(0);
     transform-origin: left center;
@@ -31,10 +32,12 @@
     background: var(--accent);
   }
 
-  /* La segunda barra va del color del FONDO de la sección, no de un gris fijo: es la que destapa
-     el texto al retirarse, así que tiene que fundirse con lo que haya detrás. */
+  /* La segunda barra va del color del TEXTO de la sección (`bg-foreground` en la referencia):
+     gris claro sobre oscuro, oscuro sobre claro. Con el color del fondo era invisible en el hero
+     y la secuencia acento → gris claro → acento → texto se quedaba en acento → texto. La clase
+     conserva el nombre `--fondo` por la barra que es (la de atrás), no por su color. */
   .barwipe__b--fondo {
-    background: var(--surface, var(--bg));
+    background: var(--on-surface);
   }
 
   /* Sin animación, el texto se ve y las barras no existen (§6.14). */

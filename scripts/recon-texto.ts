@@ -19,6 +19,7 @@
 import { chromium } from 'playwright';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { RELOJ_LENTO } from './lib/video.ts';
 
 const URL = 'https://good-fella.com/';
 const OUT = resolve('recon');
@@ -56,6 +57,184 @@ const PROPS = [
 interface Muestra {
   t: number;
   v: Record<string, Record<string, string>>;
+}
+
+// ------------------------------------------------------------------ modo --h1 (exp-aktiv, Fase 2)
+// El H1 del hero no entra por scroll sino al cargar, tras el preloader: hay que muestrear DESDE el
+// arranque del documento. Se registran las dos líneas (`data-line` 0 y 1) y se mide el desfase
+// entre ellas de dos formas independientes: por eventos (arranques, giro, retiradas) y alineando
+// las curvas completas de scaleX con interpolación, que no depende de la cadencia del monitor
+// (en esta máquina va a 48 Hz: una muestra cada 20.8 ms).
+/** Cuánto se estira el reloj en el modo --h1. Con ×6 el monitor de 48 Hz da ~3.5 ms de resolución. */
+const LENTO_H1 = 6;
+
+interface MuestraH1 {
+  t: number;
+  l: Array<{ b: number; f: number; o: number; ob: string } | null>;
+}
+
+async function modoH1(corridas: number): Promise<void> {
+  const browser = await chromium
+    .launch({ channel: 'chrome', headless: false })
+    .catch(() => chromium.launch({ headless: false }));
+  say('== ENTRADA DEL H1 DE LA REFERENCIA · líneas data-line 0 y 1 ==');
+  say(
+    `   muestreo por rAF desde el arranque del documento · reloj ×${LENTO_H1} más lento (tiempos ya devueltos a tiempo de animación) · ${corridas} corridas`,
+  );
+  const resumen: number[][] = [];
+  for (let c = 0; c < corridas; c++) {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const page = await ctx.newPage();
+    // Reloj lento ANTES que todo: GSAP lee Date.now() y lo hace al cargar. El muestreo de abajo usa
+    // el mismo performance.now() escalado, así que los tiempos salen en tiempo de ANIMACIÓN.
+    await page.addInitScript(RELOJ_LENTO(LENTO_H1));
+    await page.addInitScript(() => {
+      const w = window as unknown as { __h1: unknown[]; __fin?: boolean };
+      w.__h1 = [];
+      let vista = false;
+      const escala = (el: Element | null): number => {
+        if (!el) return -1;
+        const m = getComputedStyle(el).transform;
+        if (m === 'none') return 1;
+        return parseFloat(m.slice(7).split(',')[0] ?? '1');
+      };
+      const paso = (): void => {
+        const lineas = [0, 1].map((i) => {
+          const l = document.querySelector(`h1 [data-line="${i}"]`);
+          if (!l) return null;
+          const b = l.querySelector('[data-brand-rect]');
+          return {
+            b: escala(b),
+            f: escala(l.querySelector('[data-fg-rect]')),
+            o: parseFloat(getComputedStyle(l.querySelector('[data-line-inner]')!).opacity),
+            ob: b ? getComputedStyle(b).transformOrigin : '',
+          };
+        });
+        w.__h1.push({ t: performance.now(), l: lineas });
+        // Fin: la línea 1 ya cubrió (acento > 0.9) y se retiró del todo, más un margen.
+        const l1 = lineas[1];
+        if (l1 && l1.b > 0.9) vista = true;
+        if (vista && l1 && l1.b < 0.002 && l1.o > 0.99) {
+          setTimeout(() => (w.__fin = true), 300);
+          return;
+        }
+        requestAnimationFrame(paso);
+      };
+      requestAnimationFrame(paso);
+    });
+    await page.goto(URL, { waitUntil: 'load', timeout: 90_000 });
+    await page.bringToFront();
+    await page.waitForFunction(() => (window as unknown as { __fin?: boolean }).__fin === true, null, {
+      timeout: 180_000,
+      polling: 500,
+    });
+    const ms = (await page.evaluate(() => (window as unknown as { __h1: unknown[] }).__h1)) as MuestraH1[];
+    await ctx.close();
+
+    const serie = (i: number, k: 'b' | 'f' | 'o'): Array<[number, number]> =>
+      ms.filter((m) => m.l[i]).map((m) => [m.t, m.l[i]![k]] as [number, number]);
+    // Instante (interpolado) en que una serie cruza un umbral en una dirección, a partir de `desde`.
+    const cruce = (s: Array<[number, number]>, u: number, sube: boolean, desde = 0): number => {
+      for (let j = 1; j < s.length; j++) {
+        const [t0, v0] = s[j - 1]!;
+        const [t1, v1] = s[j]!;
+        if (t1 < desde) continue;
+        if (sube ? v0 < u && v1 >= u : v0 > u && v1 <= u) return t0 + ((u - v0) / (v1 - v0)) * (t1 - t0);
+      }
+      return NaN;
+    };
+    const eventos = (i: number): Record<string, number> => {
+      const b = serie(i, 'b');
+      const f = serie(i, 'f');
+      const o = serie(i, 'o');
+      const bIni = cruce(b, 0.01, true);
+      return {
+        'acento arranca (0.01)': bIni,
+        'acento a la mitad': cruce(b, 0.5, true),
+        'fondo arranca (0.01)': cruce(f, 0.01, true),
+        'fondo a la mitad': cruce(f, 0.5, true),
+        'texto se enciende (giro)': cruce(o, 0.5, true),
+        'fondo sale a la mitad': cruce(f, 0.5, false, bIni + 300),
+        'acento sale a la mitad': cruce(b, 0.5, false, bIni + 300),
+        'acento termina (0.01)': cruce(b, 0.01, false, bIni + 300),
+      };
+    };
+    const e0 = eventos(0);
+    const e1 = eventos(1);
+    say('');
+    say(
+      `-- corrida ${c + 1}: ${ms.length} muestras · cadencia mediana ${(() => {
+        const d = ms
+          .slice(1)
+          .map((m, j) => m.t - ms[j]!.t)
+          .sort((a, b) => a - b);
+        return d[Math.floor(d.length / 2)]!.toFixed(1);
+      })()} ms`,
+    );
+    say('   evento                       línea 0 (ms, rel. a su arranque)   línea 1 − línea 0 (ms)');
+    const difs: number[] = [];
+    for (const k of Object.keys(e0)) {
+      const d = e1[k]! - e0[k]!;
+      if (Number.isFinite(d)) difs.push(d);
+      say(
+        `   ${k.padEnd(28)} ${(e0[k]! - e0['acento arranca (0.01)']!).toFixed(1).padStart(10)}            ${d.toFixed(1).padStart(10)}`,
+      );
+    }
+    // Alineación de curvas: el desfase que minimiza la diferencia entre la línea 1 y la 0 movida.
+    const alinear = (k: 'b' | 'f'): number => {
+      const s0 = serie(0, k);
+      const s1 = serie(1, k);
+      const en = (t: number): number => {
+        if (t <= s0[0]![0]) return s0[0]![1];
+        for (let j = 1; j < s0.length; j++)
+          if (s0[j]![0] >= t) {
+            const [ta, va] = s0[j - 1]!;
+            const [tb, vb] = s0[j]!;
+            return va + ((t - ta) / (tb - ta)) * (vb - va);
+          }
+        return s0[s0.length - 1]![1];
+      };
+      let mejor = 0;
+      let err = Infinity;
+      for (let d = 0; d <= 400; d += 0.5) {
+        let e = 0;
+        for (const [t, v] of s1) e += Math.abs(v - en(t - d));
+        if (e < err) {
+          err = e;
+          mejor = d;
+        }
+      }
+      return mejor;
+    };
+    const aB = alinear('b');
+    const aF = alinear('f');
+    say(`   alineación de curvas: acento ${aB.toFixed(1)} ms · fondo ${aF.toFixed(1)} ms`);
+    say(
+      `   origen de la barra de acento al empezar / al final: ${ms.find((m) => m.l[0])?.l[0]?.ob} / ${ms[ms.length - 1]?.l[0]?.ob}`,
+    );
+    resumen.push([aB, aF, ...difs]);
+  }
+  const todos = resumen.flat().sort((a, b) => a - b);
+  const med = todos[Math.floor(todos.length / 2)]!;
+  say('');
+  say(
+    `== DESFASE ENTRE LÍNEAS: mediana ${med.toFixed(1)} ms · rango ${todos[0]!.toFixed(1)}–${todos[todos.length - 1]!.toFixed(1)} ms (${todos.length} estimaciones) ==`,
+  );
+  writeFileSync(join(OUT, 'texto-entrada-h1.txt'), L.join('\n'), 'utf8');
+  say(`Guardado en ${join(OUT, 'texto-entrada-h1.txt')}`);
+  await browser.close();
+}
+
+if (process.argv.includes('--h1')) {
+  try {
+    mkdirSync(OUT, { recursive: true });
+    await modoH1(3);
+  } catch (e) {
+    console.error('FATAL:', e);
+    process.exitCode = 1;
+  } finally {
+    process.exit(process.exitCode ?? 0);
+  }
 }
 
 try {

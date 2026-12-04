@@ -6,9 +6,10 @@
 //
 //   · Son DOS divs absolutos sobre cada línea, animados con `scaleX`. No hay pseudo-elementos ni
 //     `clip-path` — se comprobó.
-//   · Entran desde la IZQUIERDA, desfasados: la barra de acento arranca primero y la del color de
-//     fondo la persigue 156 ms por detrás. Ese desfase es lo que se lee como "un destello de
-//     acento": es el borde de la primera asomando por delante de la segunda.
+//   · Entran desde la IZQUIERDA, desfasados: la barra de acento arranca primero y la segunda —del
+//     color del TEXTO de la sección, `bg-foreground` en la referencia— la persigue 156 ms por
+//     detrás. Ese desfase es lo que se lee como "un destello de acento": es el borde de la
+//     primera asomando por delante de la segunda.
 //   · A mitad, el `transform-origin` salta de izquierda a DERECHA, así que al retirarse no
 //     "vuelven": se van por el otro lado.
 //   · Y el detalle que lo sostiene todo: **el texto no hace fade**. Pasa a opacidad 1 de golpe en
@@ -25,7 +26,7 @@ import { prefersReducedMotion, type Module } from '../core/utils.ts';
 export interface BarWipeOptions {
   /** Si se omite, entra al llegar al 80 % del viewport, como el resto de reveals (§6.7). */
   trigger?: 'scroll' | 'manual';
-  /** Retardo entre líneas. NO medido en la referencia: su h2 es de una sola línea. */
+  /** Retardo entre líneas. En el H1 de la referencia MIDE 0.15 s (`recon-texto.ts --h1`). */
   stagger?: number;
   delay?: number;
   /** Escala global del tiempo. 1 = los tiempos medidos tal cual. */
@@ -107,8 +108,8 @@ export function barWipe(el: HTMLElement, options: BarWipeOptions = {}): BarWipeH
   let lineas: Linea[] = [];
   let disparado = trigger === 'scroll';
 
-  const construir = (self: SplitText): gsap.core.Timeline => {
-    lineas = (self.lines as HTMLElement[]).map(montarLinea);
+  const construir = (elementos: HTMLElement[]): gsap.core.Timeline => {
+    lineas = elementos.map(montarLinea);
     tl?.kill();
     tl = gsap.timeline({ paused: !disparado, delay });
 
@@ -140,19 +141,28 @@ export function barWipe(el: HTMLElement, options: BarWipeOptions = {}): BarWipeH
     return tl;
   };
 
-  split = SplitText.create(el, {
-    type: 'lines',
-    autoSplit: true,
-    aria: 'auto',
-    onSplit(self) {
-      const t = construir(self);
-      if (trigger === 'scroll') {
-        st?.kill();
-        st = ScrollTrigger.create({ trigger: el, start: 'top 80%', once: true, animation: t });
-      }
-      return t;
-    },
-  });
+  // Líneas EXPLÍCITAS (`[data-line]` + `<br>` en el marcado, como el H1 de la referencia): se
+  // usan tal cual y no se parte nada, así el corte no depende de la fuente ni del ancho.
+  const explicitas = [...el.querySelectorAll<HTMLElement>(':scope > [data-line]')];
+  if (explicitas.length > 0) {
+    const t = construir(explicitas);
+    if (trigger === 'scroll')
+      st = ScrollTrigger.create({ trigger: el, start: 'top 80%', once: true, animation: t });
+  } else {
+    split = SplitText.create(el, {
+      type: 'lines',
+      autoSplit: true,
+      aria: 'auto',
+      onSplit(self) {
+        const t = construir(self.lines as HTMLElement[]);
+        if (trigger === 'scroll') {
+          st?.kill();
+          st = ScrollTrigger.create({ trigger: el, start: 'top 80%', once: true, animation: t });
+        }
+        return t;
+      },
+    });
+  }
 
   return {
     play(extra = 0) {
@@ -166,7 +176,16 @@ export function barWipe(el: HTMLElement, options: BarWipeOptions = {}): BarWipeH
       st = null;
       tl?.kill();
       tl = null;
-      split?.revert();
+      if (split) split.revert();
+      else
+        // Sin SplitText que revertir: se deshace a mano lo que hizo montarLinea.
+        for (const l of lineas) {
+          l.acento.remove();
+          l.fondo.remove();
+          while (l.texto.firstChild) l.el.insertBefore(l.texto.firstChild, l.texto);
+          l.texto.remove();
+          l.el.classList.remove('barwipe__l');
+        }
       split = null;
       lineas = [];
     },

@@ -17,14 +17,24 @@ import { join } from 'node:path';
  * ~15 fps. Un efecto de medio segundo se queda en siete fotogramas, que no dan para leer un
  * desfase. Estirando el tiempo ×4, la misma ráfaga le saca cuatro veces más. Es el mismo truco
  * de estrangular el reloj que se usó con el preloader.
+ *
+ * ⚠️ CORREGIDO en exp-aktiv (Fase 2): la versión anterior solo escalaba la marca de rAF, y el
+ * ticker de GSAP NO la usa — lee `Date.now()` (`node_modules/gsap/gsap-core.js`, `_getTime`).
+ * O sea que GSAP corría a velocidad real. Ahora se escalan también `Date.now` y
+ * `performance.now`; GSAP guarda la referencia a `Date.now` al cargar, así que basta con que
+ * esto corra antes (addInitScript). Bonus: un atasco de carga de 600 ms real son 150 ms con ×4,
+ * por debajo del `lagSmoothing` de 500 ms, que de otro modo congela la animación a 33 ms.
  */
 export const RELOJ_LENTO = (factor: number): string => `(() => {
+  const F = ${factor};
+  const pn = performance.now.bind(performance);
+  const dn = Date.now;
+  const p0 = pn();
+  const d0 = dn();
+  performance.now = () => p0 + (pn() - p0) / F;
+  Date.now = () => d0 + (dn() - d0) / F;
   const raf = window.requestAnimationFrame.bind(window);
-  let t0 = null;
-  window.requestAnimationFrame = (cb) => raf((t) => {
-    if (t0 === null) t0 = t;
-    cb(t0 + (t - t0) / ${factor});
-  });
+  window.requestAnimationFrame = (cb) => raf((t) => cb(p0 + (t - p0) / F));
 })()`;
 
 export interface Caja {
