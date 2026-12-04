@@ -1,13 +1,13 @@
 // src/components/BarWipe.ts — el barrido de dos barras con el que entran los titulares.
 //
-// NO está reconstruido de una descripción: está MEDIDO sobre la referencia frame a frame con
-// `scripts/recon-texto.ts`, muestreando estilos calculados a 60 Hz. El desglose completo está en
-// `recon/texto-entrada.txt`. Resumen de lo que hace y por qué:
+// NO está reconstruido de una descripción: está MEDIDO sobre la referencia, muestreando estilos
+// calculados por rAF con el reloj ×6 (`scripts/ajustar-barrido.ts` → `recon/barrido-ajuste.txt`).
+// Resumen de lo que hace y por qué:
 //
 //   · Son DOS divs absolutos sobre cada línea, animados con `scaleX`. No hay pseudo-elementos ni
 //     `clip-path` — se comprobó.
 //   · Entran desde la IZQUIERDA, desfasados: la barra de acento arranca primero y la segunda —del
-//     color del TEXTO de la sección, `bg-foreground` en la referencia— la persigue 156 ms por
+//     color del TEXTO de la sección, `bg-foreground` en la referencia— la persigue 100 ms por
 //     detrás. Ese desfase es lo que se lee como "un destello de acento": es el borde de la
 //     primera asomando por delante de la segunda.
 //   · A mitad, el `transform-origin` salta de izquierda a DERECHA, así que al retirarse no
@@ -38,26 +38,31 @@ export interface BarWipeHandle extends Module {
 }
 
 /**
- * Tiempos MEDIDOS en la referencia, en segundos. Se dejan como constantes con nombre para que
- * quede claro cuáles salen del dato y cuáles son decisión nuestra.
+ * Tiempos MEDIDOS en la referencia, en segundos (`scripts/ajustar-barrido.ts`, reloj ×6, 3
+ * corridas del H1 y 3 del h2 "How we work."). Las cuatro fases son la MISMA tween —0.45 s,
+ * `power3.inOut`— a 0 / 0.1 / 0.5 / 0.6 s; el H1 y los h2 comparten valores (las curvas de uno y
+ * otro difieren menos que dos corridas del mismo titular). Los anteriores (0.076 / 0.329 /
+ * power1…) salían de un muestreo a 48 Hz en tiempo real y confundían el arranque lento de la
+ * curva con un retardo: dejaban nuestra secuencia 50–68 ms por delante.
  */
 const T = {
-  acentoEntra: 0.076,
-  acentoEntraDur: 0.329,
-  fondoEntra: 0.232,
-  fondoEntraDur: 0.261,
+  acentoEntra: 0,
+  acentoEntraDur: 0.45,
+  fondoEntra: 0.1,
+  fondoEntraDur: 0.45,
   /** El instante en que el texto se enciende y las barras cambian de origen. */
-  giro: 0.493,
-  fondoSale: 0.571,
-  fondoSaleDur: 0.291,
-  acentoSale: 0.676,
-  acentoSaleDur: 0.29,
+  giro: 0.5,
+  fondoSale: 0.5,
+  fondoSaleDur: 0.45,
+  acentoSale: 0.6,
+  acentoSaleDur: 0.45,
 } as const;
 
-/** Eases ajustados contra las curvas reales (error 0.03–0.09 sobre scaleX). */
+/** Ajustados contra las curvas reales: RMS 0.004 sobre scaleX en las cuatro fases (una
+    cubic-bezier libre no mejora: 0.647, 0, 0.352, 1, mismo error). */
 const EASE_ENTRA_ACENTO = 'power3.inOut';
-const EASE_ENTRA_FONDO = 'power1.out';
-const EASE_SALE = 'power1.inOut';
+const EASE_ENTRA_FONDO = 'power3.inOut';
+const EASE_SALE = 'power3.inOut';
 
 interface Linea {
   el: HTMLElement;
