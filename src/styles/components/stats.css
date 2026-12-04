@@ -23,11 +23,15 @@
 
   .stats__value {
     font-size: clamp(2.5rem, 5vw, 4.5rem);
-    font-weight: 400;
+    /* Light con cifras tabulares, como el odómetro de la referencia ("$50B+": Aktiv 300,
+       columnas `tabular-nums`). Las tabulares además dan a cada ranura del contador el mismo
+       ancho para los 10 dígitos. */
+    font-weight: 300;
+    font-variant-numeric: tabular-nums;
     line-height: 1;
-    /* Era −0.04em con Inter 3. Con Inter 4 (opsz Display) ese valor estrechaba un 4.7 %; este
-       es el MEDIDO que conserva el ancho (`scripts/tune-tracking-sueltos.ts`, exp-aktiv). */
-    letter-spacing: -0.0115em;
+    /* MEDIDO: el que iguala el ancho de "$50B+" con Inter 4 a 300 y tabulares, 252.92 px contra
+       252.94 (`scripts/check-stats-300.ts`, exp-aktiv). Era −0.0115em a peso 400. */
+    letter-spacing: -0.0555em;
   }
 
   .stats__label {

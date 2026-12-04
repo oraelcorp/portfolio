@@ -3,11 +3,13 @@
 @layer base {
   /* Inter 4 con ejes opsz 14–32 y wght (exp-aktiv, Fase 1). El tamaño óptico lo aplica el
      navegador solo (`font-optical-sizing: auto`, el valor por defecto): titulares en Display,
-     cuerpo en la versión de texto. Licencia OFL en /fonts/Inter-OFL.txt. */
+     cuerpo en la versión de texto. Licencia OFL en /fonts/Inter-OFL.txt.
+     El rango arranca en 300 por los números de stats (Light, como la referencia): con 400 600
+     el navegador fijaba cualquier 300 en 400. */
   @font-face {
     font-family: 'Inter';
     src: url('/fonts/inter-4-var.woff2') format('woff2-variations');
-    font-weight: 400 600;
+    font-weight: 300 600;
     font-style: normal;
     font-display: swap;
   }
