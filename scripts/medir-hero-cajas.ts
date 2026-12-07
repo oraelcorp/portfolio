@@ -10,6 +10,9 @@
 //   · el ancho de cada línea del H1 y lo que le queda hasta el borde derecho.
 // Las PROPUESTAS se miden inyectando CSS en el HTML servido (no se toca el código): subtítulo con
 // el cuerpo de la referencia, `text-wrap: pretty`, y un tope del H1 que garantiza el margen.
+// Mandos (añadidos al aplicar la Fase 4): `ANCHOS=600x960,768x1024` · `VARIANTES=0` (sin CSS
+// inyectado) · `SALIDA=hero-cajas-tablet` (nombre de recon/*.txt|json y de la carpeta de capturas)
+// · `MOVIL_HASTA=1024` (emula móvil táctil por debajo de ese ancho; por defecto 600).
 import { chromium, type Browser, type Page } from 'playwright';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -17,13 +20,18 @@ import { startPreview } from './lib/preview.ts';
 
 const REF = 'https://good-fella.com/';
 const PUERTO = 4297;
-const OUT = resolve('screenshots', 'hero-cajas');
-const ANCHOS: Array<[number, number]> = [
-  [1440, 900],
-  [1024, 768],
-  [390, 844],
-  [320, 640],
-];
+const SALIDA = process.env.SALIDA ?? 'hero-cajas';
+const OUT = resolve('screenshots', SALIDA);
+const CON_VARIANTES = process.env.VARIANTES !== '0';
+const MOVIL_HASTA = Number(process.env.MOVIL_HASTA ?? 600);
+const ANCHOS: Array<[number, number]> = process.env.ANCHOS
+  ? process.env.ANCHOS.split(',').map((x) => x.split('x').map(Number) as [number, number])
+  : [
+      [1440, 900],
+      [1024, 768],
+      [390, 844],
+      [320, 640],
+    ];
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const L: string[] = [];
 const say = (s = ''): void => {
@@ -180,7 +188,7 @@ async function abrir(
   // Móvil EMULADO por debajo de 600 px: en Chrome de escritorio en Windows la barra de scroll
   // clásica se come 15 px del ancho (medido: 320 → 305 en los DOS sitios), y un teléfono usa
   // barras superpuestas que no ocupan sitio. En escritorio se deja: la ve el usuario real.
-  const movil = ancho < 600;
+  const movil = ancho < MOVIL_HASTA;
   const ctx = await browser.newContext({
     viewport: { width: ancho, height: alto },
     ...(movil ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}),
@@ -251,14 +259,16 @@ try {
     await n0.cerrar();
     const K = Math.max(...nuestro.h1.lineas.map((l) => l.ancho)) / nuestro.h1.px;
 
-    const variantes: Array<{ id: string; css: string }> = [
-      {
-        id: 'A-sub-como-ref',
-        css: `.hero__sub{font-size:${ref.sub.px}px;line-height:${ref.sub.lh}px}`,
-      },
-      { id: 'pretty', css: '.hero__sub{text-wrap:pretty}' },
-    ];
-    if (ancho <= 390) {
+    const variantes: Array<{ id: string; css: string }> = !CON_VARIANTES
+      ? []
+      : [
+          {
+            id: 'A-sub-como-ref',
+            css: `.hero__sub{font-size:${ref.sub.px}px;line-height:${ref.sub.lh}px}`,
+          },
+          { id: 'pretty', css: '.hero__sub{text-wrap:pretty}' },
+        ];
+    if (CON_VARIANTES && ancho <= 390) {
       variantes.push({
         id: 'A+pretty',
         css: `.hero__sub{font-size:${ref.sub.px}px;line-height:${ref.sub.lh}px;text-wrap:pretty}`,
@@ -273,7 +283,9 @@ try {
     // mismo con el hueco inferior de la referencia y, en móvil, un padding superior que deja el
     // H1 a la altura del suyo (se comprueba contra el nav).
     const abajoRef = huecos(ref)['clientes → borde inf. hero']!;
-    if (ancho >= 1024)
+    if (!CON_VARIANTES) {
+      /* solo referencia y nuestro tal cual */
+    } else if (ancho >= 1024)
       variantes.push({
         id: 'clientes-abajo',
         css: `.hero{grid-template-rows:1fr auto;align-content:stretch;padding-bottom:${abajoRef.toFixed(0)}px}.hero__text{align-self:center}.hero__clients{margin-top:0;align-self:end}`,
@@ -344,7 +356,7 @@ try {
   // Lado a lado por ancho: referencia | nuestro.
   const img = (p: string): string => `data:image/png;base64,${readFileSync(join(OUT, p)).toString('base64')}`;
   for (const [ancho] of ANCHOS) {
-    const pg = await browser.newPage({ viewport: { width: ancho <= 390 ? 900 : 1600, height: 600 } });
+    const pg = await browser.newPage({ viewport: { width: ancho < 1024 ? 900 : 1600, height: 600 } });
     await pg.setContent(
       `<body style="margin:0;padding:8px;background:#222;color:#ccc;font:13px monospace;display:grid;grid-template-columns:1fr 1fr;gap:8px">
        <style>img{width:100%;display:block}figure{margin:0}</style>
@@ -355,10 +367,10 @@ try {
     await pg.close();
   }
 
-  writeFileSync(resolve('recon', 'hero-cajas.json'), JSON.stringify(resultado, null, 2), 'utf8');
-  writeFileSync(resolve('recon', 'hero-cajas.txt'), L.join('\n'), 'utf8');
+  writeFileSync(resolve('recon', `${SALIDA}.json`), JSON.stringify(resultado, null, 2), 'utf8');
+  writeFileSync(resolve('recon', `${SALIDA}.txt`), L.join('\n'), 'utf8');
   say('');
-  say(`Guardado en recon/hero-cajas.{txt,json} · capturas en ${OUT}`);
+  say(`Guardado en recon/${SALIDA}.{txt,json} · capturas en ${OUT}`);
   await browser.close();
 } catch (e) {
   console.error('FATAL:', e);

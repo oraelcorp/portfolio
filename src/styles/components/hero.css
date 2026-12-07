@@ -1,12 +1,15 @@
 /* hero.css — hero a pantalla completa: texto a la izquierda, canvas ASCII a la derecha (§6.3). Fase 1. */
 
 @layer components {
+  /* Escritorio (Fase 4 exp-aktiv, P4): la referencia CLAVA los clientes a 32 px del borde inferior
+     y centra el texto en lo que queda (medido en `medir-hero-cajas.ts` a 1440 y 1024). */
   .hero {
     position: relative;
     display: grid;
-    align-content: center;
+    grid-template-rows: 1fr auto;
+    align-content: stretch;
     min-height: 100svh;
-    padding-block: calc(var(--nav-h) + 2rem) 2.5rem;
+    padding-block: calc(var(--nav-h) + 2rem) 2rem;
     overflow: hidden;
   }
 
@@ -16,10 +19,16 @@
     gap: clamp(1.5rem, 2.5vw, 2rem);
     grid-column: 1 / 8;
     align-content: center;
+    align-self: center;
   }
 
+  /* P3: tope que garantiza el margen lateral. 6.8143 es el ancho en em de la línea más larga
+     ("Engineering that", Inter 4 Display a −0.0175em), medido en `medir-hero-cajas.ts`: con él la
+     línea cabe con un gutter a cada lado. Solo actúa por debajo de ~360 px (a 320: 41.1 px y
+     margen de 20 px, antes 0.2). SI CAMBIA EL TEXTO DEL H1 O SU FUENTE, HAY QUE RE-MEDIRLO. */
   .hero__title {
     max-width: 14ch;
+    font-size: min(var(--fs-display), calc((100vw - 2 * var(--gutter)) / 6.8143));
   }
 
   /* Cada línea del titular es explícita y no se parte (whitespace-nowrap en la referencia). */
@@ -27,9 +36,15 @@
     white-space: nowrap;
   }
 
+  /* P1a: el cuerpo de la referencia, 16/24 desde 1024 y 14/20 por debajo (medido a 1440, 1024,
+     1023, 900, 768, 600, 390 y 320; su corte está entre 1023 y 1024, igual que el nuestro).
+     P2: `pretty` evita la palabra sola en la última línea. */
   .hero__sub {
     max-width: 38rem;
+    font-size: 1rem;
+    line-height: 1.5rem;
     color: var(--on-surface-muted);
+    text-wrap: pretty;
   }
 
   .hero__actions {
@@ -83,26 +98,32 @@
     gap: 1rem clamp(1.5rem, 3vw, 3rem);
     align-items: center;
     grid-column: 1 / -1;
-    margin-top: clamp(3rem, 6vw, 6rem);
+    align-self: end;
     color: var(--on-surface-muted);
   }
 
+  /* Móvil y tablet (P5): como la referencia, que de 320 a 1023 px pone el retrato DETRÁS del
+     texto, el hero mide un viewport y los clientes quedan a 16 px del borde. Sustituye al apilado
+     anterior (texto arriba y retrato debajo a 60svh), que dejaba los clientes bajo el pliegue.
+     El relleno superior deja el H1 a ~21 px bajo el MENU, como el suyo (medido; ver Bitácora). */
   @media (width < 64rem) {
-    /* Móvil: hero apilado — texto arriba, ASCII debajo a 60vh (§8) */
     .hero {
-      align-content: start;
+      grid-template-rows: auto 1fr;
+      padding-block: 6.125rem 1rem;
     }
 
     .hero__text {
       grid-column: 1 / -1;
     }
 
+    .hero__sub {
+      font-size: 0.875rem;
+      line-height: 1.25rem;
+    }
+
     .hero__visual {
-      position: relative;
-      grid-column: 1 / -1;
+      inset: 0;
       width: 100%;
-      height: 60svh;
-      margin-top: 2.5rem;
     }
   }
 }
