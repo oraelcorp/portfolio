@@ -58,6 +58,17 @@
     mask-image: linear-gradient(to bottom, #000 0%, #000 62%, transparent 100%);
   }
 
+  /* Por debajo de 64rem el H1 queda a ~21 px bajo el MENU (P5 de la Fase 4 de exp-aktiv) y su
+     línea 0 caía dentro de la cola del scrim: con la caja a 155 % del nav el desenfoque le
+     dejaba el 43–58 % de la nitidez. Sin la cola el scrim sigue SIEMPRE presente —decisión de
+     Javier— pero cubre solo la barra. Opción A, elegida por Javier; medido en
+     scripts/medir-scrim-h1.ts. En escritorio el H1 queda lejos del nav y la cola se conserva. */
+  @media (width < 64rem) {
+    .nav::before {
+      inset-block: 0;
+    }
+  }
+
   /* Con el menú abierto el panel ya trae su propio fondo: el velo sobra. Se lee del estado
      que YA existe en el panel (`[data-menu][data-open]`), sin inventar otro en el nav. */
   .nav:has(~ .menu[data-open='true'])::before {
