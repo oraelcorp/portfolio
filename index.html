@@ -59,6 +59,97 @@
       }
     </script>
 
+    <!--
+      ===== PROBADOR TEMPORAL de la Fase 4b (exp-aktiv) · quitar este bloque entero al decidir =====
+      `?m=a`, `?m=b`, `?m=c` o combinadas (`?m=a,b`) recolocan el retrato del hero SOLO por debajo
+      de 64rem. Medido con `npm run verify -- medir-retrato-movil`. Sin `?m=` no hace nada.
+      Un <style> SIN capa en el <head>: gana al CSS en capas sin !important y está en el primer paint.
+        a  el retrato baja: la CABEZA (franja 0.42–0.70 del alto del canvas, medida a 390/320/402)
+           queda centrada en la franja libre entre los botones y los clientes. Mismo tamaño.
+        b  los clientes salen de la primera pantalla: el hero mide 100svh hasta la franja y los
+           clientes van debajo, sobre fondo liso (tapa el cuerpo que sigue por debajo).
+        c  como a, pero el retrato a `mc` de su tamaño (0.82 por defecto; `&mc=0.80` / `&mc=0.85`).
+        en todas: "[click for ASCII]" no aparece con el toque (en táctil el :hover se queda pegado
+           y caía sobre los clientes); con teclado sigue saliendo al enfocarlo, sobre la cabeza.
+        f  fuerza la FOTO DE RESPALDO (la que sale si el vídeo no arranca) con el encuadre
+           propuesto, zoom 1.4 y foco 0.3/0; `&mf=1,0.5,0.5` la enseña con el de hoy. Combinable.
+    -->
+    <script>
+      (function () {
+        var q = new URLSearchParams(location.search);
+        var crudo = q.get('m');
+        if (crudo === null) return;
+        var t = {};
+        crudo
+          .toLowerCase()
+          .split(',')
+          .forEach(function (s) {
+            s = s.trim();
+            if (s === 'a' || s === 'b' || s === 'c' || s === 'f') t[s] = true;
+          });
+        var mc = Number(q.get('mc'));
+        var k = t.c ? (mc >= 0.5 && mc <= 1 ? mc : 0.82) : 1;
+        var Y0 = 0.42; // arriba de la cabeza, en fracción del alto del canvas
+        var ALTO = 0.28; // alto de la cabeza (0.42–0.70)
+        var css =
+          '.hero{grid-template-rows:auto 1fr auto}.hero__text{grid-row:1}.hero__clients{grid-row:3}' +
+          '.hero__hint{pointer-events:none;top:calc(' + Y0 + ' * 100% - 3.25rem);bottom:auto}' +
+          '.hero__visual:hover .hero__hint:not(:focus-visible){opacity:0}' +
+          '.hero__hint:focus-visible{opacity:1;pointer-events:auto}';
+        if (t.a || t.c) {
+          css +=
+            '.hero__visual{grid-row:2;inset:auto 0 auto auto;width:calc(' + k + ' * 100%);height:calc(' + k +
+            ' * 100svh);top:calc((100% - ' + k * ALTO * 100 + 'svh) / 2 - ' + k * Y0 * 100 + 'svh)}';
+        } else if (t.b) {
+          css += '.hero__visual{inset:0 0 auto 0;height:100svh}';
+        }
+        if (t.b) {
+          css +=
+            '.hero{min-height:auto}' +
+            '.hero::before{content:"";grid-row:1/3;grid-column:1/-1;height:calc(100svh - 6.125rem);pointer-events:none}' +
+            '.hero::after{content:"";grid-row:3;grid-column:1/-1;margin:-1.5rem calc(-1 * var(--gutter)) -1rem;' +
+            'background:var(--surface);z-index:1}';
+        }
+        // f: fuerza la FOTO DE RESPALDO con el encuadre propuesto (zoom 1.4, foco 0.3/0: su cabeza
+        // cae en 0.36–0.70 del alto, casi la franja del vídeo). `&mf=1,0.5,0.5` = el de hoy.
+        var mf = (q.get('mf') || '1.4,0.3,0').split(',').map(Number);
+        var activas = ['a', 'b', 'c', 'f'].filter(function (s) {
+          return t[s];
+        });
+        var etiqueta = activas.join(',') + (t.c ? ' · ' + k : '') + (t.f ? ' · foto ' + mf.join('/') : '');
+        var estilo = document.createElement('style');
+        estilo.setAttribute('data-probador', etiqueta);
+        estilo.textContent = '@media (width < 64rem){' + css + '}';
+        document.head.appendChild(estilo);
+        document.documentElement.setAttribute('data-probador', etiqueta || 'ninguna');
+        document.addEventListener('DOMContentLoaded', function () {
+          var marca = document.createElement('div');
+          marca.setAttribute('aria-hidden', 'true');
+          marca.setAttribute('data-probador-marca', '');
+          marca.style.cssText =
+            'position:fixed;right:max(0px,env(safe-area-inset-right));top:50%;transform:translateY(-50%);' +
+            'writing-mode:vertical-rl;z-index:2147483647;pointer-events:none;padding:7px 3px;' +
+            'font:600 10px/1.2 ui-monospace,monospace;letter-spacing:0;color:#141314;background:#39ff6a;';
+          marca.textContent = 'PROBADOR · m=' + (etiqueta || '¿?');
+          document.body.appendChild(marca);
+          if (!t.f) return;
+          // Métodos internos del motor (TEMPORAL): `usarFoto` es el mismo camino que toma cuando el
+          // vídeo no da fotogramas; luego se le pone el encuadre a probar y se fuerza el re-muestreo
+          // (con fuente fija `setFrame` solo no re-muestrea).
+          var espera = setInterval(function () {
+            var g = window.__asciiGL;
+            if (!g || !g.ready) return;
+            clearInterval(espera);
+            g.usarFoto('probador ?m=f').then(function () {
+              g.setFrame({ zoom: mf[0], focus: { x: mf[1], y: mf[2] } });
+              g.sampleSeq = 0;
+              document.documentElement.setAttribute('data-probador-foto', '1');
+            });
+          }, 100);
+        });
+      })();
+    </script>
+
     <script type="module" src="/src/main.ts"></script>
   </head>
 
