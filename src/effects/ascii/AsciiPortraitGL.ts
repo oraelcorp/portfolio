@@ -951,6 +951,46 @@ export class AsciiPortraitGL implements Module {
     this.canvas.dataset.glEtapa = e;
   }
 
+  // --- tamaño del canvas (Fase 4b de exp-aktiv) ------------------------------------------
+  private ro: ResizeObserver | null = null;
+  /** `resize()` dejó rejilla, textura y FBO listos para el tamaño actual. Sin esto no se dibuja. */
+  private dimensionado = false;
+  /** Tamaño CSS y DPR del último `resize()`, para no rehacer el atlas si no cambió nada. */
+  private ultimoTam = '';
+  private alTenerTamano: (() => void) | null = null;
+  private resizePendiente = 0;
+
+  /** Resuelve cuando el canvas tiene tamaño (al momento si ya lo tiene). */
+  private esperarTamano(): Promise<void> {
+    const r = this.canvas.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      this.alTenerTamano = resolve;
+    });
+  }
+
+  private readonly alCambiarTamano = (entradas: ResizeObserverEntry[]): void => {
+    const e = entradas.at(-1);
+    if (!e) return;
+    const visible = e.contentRect.width > 0 && e.contentRect.height > 0;
+    if (visible && this.alTenerTamano) {
+      this.alTenerTamano();
+      this.alTenerTamano = null;
+    }
+    if (!this.ready) return; // antes de arrancar, `init()` hace su propio `resize()`
+    if (!visible) {
+      // Oculto (p. ej. el pie al pasar por debajo de 64rem): el bucle se para solo (ver `loop`).
+      this.dimensionado = false;
+      return;
+    }
+    // Un solo `resize()` por fotograma aunque lleguen varios avisos (girar el teléfono da varios).
+    cancelAnimationFrame(this.resizePendiente);
+    this.resizePendiente = requestAnimationFrame(() => {
+      this.resize();
+      if (this.dimensionado && this.raf === 0) this.raf = requestAnimationFrame(this.loop);
+    });
+  };
+
   /** Ganancia fija en vez de la curva. `null` = curva. Gancho de sondas y de `?glgain`. */
   gainOverride: number | null = null;
   /**
@@ -1046,7 +1086,7 @@ export class AsciiPortraitGL implements Module {
     this.isVideo = /\.(mp4|webm|mov)(\?|$)/i.test(this.opts.src);
     if (this.isVideo) {
       const v = document.createElement('video');
-      v.src = this.opts.src;
+      // Sin `src` todavía: se pone en `init()` cuando el canvas tiene tamaño (ver allí).
       v.muted = true;
       v.loop = true;
       v.playsInline = true;
@@ -1085,18 +1125,31 @@ export class AsciiPortraitGL implements Module {
       this.clipEl = v;
     } else {
       const img = new Image();
-      img.src = this.opts.src;
       this.video = img;
       this.clipEl = null;
       this.fuenteActual = 'foto';
     }
     this.canvas.dataset.glFuente = this.fuenteActual;
 
+    // El tamaño del canvas se VIGILA (Fase 4b de exp-aktiv): antes se medía una sola vez en
+    // `init()`, así que al girar el teléfono el retrato se quedaba con la rejilla del arranque, y
+    // un canvas oculto al arrancar no llegaba a dimensionarse nunca.
+    this.ro = new ResizeObserver(this.alCambiarTamano);
+    this.ro.observe(canvas);
+
     void this.init();
   }
 
   private async init(): Promise<void> {
     const gl = this.gl;
+
+    // Un canvas oculto (el del pie por debajo de 64rem: `display: none`) no carga su fuente ni
+    // compila nada hasta que tenga tamaño. Antes cargaba la foto y dibujaba cada fotograma sobre un
+    // canvas que nadie ve, y su primer muestreo iba a un FBO sin textura enganchada: de ahí los dos
+    // `GL_INVALID_FRAMEBUFFER_OPERATION` de la consola en móvil (Fase 4b de exp-aktiv).
+    this.ponerEtapa('esperando tamaño (canvas oculto)');
+    await this.esperarTamano();
+    this.video.src = this.opts.src;
 
     this.ponerEtapa('compilando shaders');
     this.lumaProg = link(gl, LUMA_FS);
@@ -1407,8 +1460,17 @@ export class AsciiPortraitGL implements Module {
 
   private resize(): void {
     const gl = this.gl;
-    const rect = this.canvas.getBoundingClientRect();
-    if (rect.width === 0 || rect.height === 0) return;
+    // Tamaño de MAQUETACIÓN, sin transformaciones: `getBoundingClientRect` incluye un `scale` de
+    // un ancestro, y el búfer saldría a la escala transformada en vez de a la del canvas.
+    const cs = getComputedStyle(this.canvas);
+    const rect = { width: parseFloat(cs.width) || 0, height: parseFloat(cs.height) || 0 };
+    if (rect.width === 0 || rect.height === 0) {
+      this.dimensionado = false;
+      return;
+    }
+    const tam = `${rect.width}x${rect.height}@${window.devicePixelRatio}`;
+    if (this.dimensionado && tam === this.ultimoTam) return;
+    this.ultimoTam = tam;
 
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.canvas.width = Math.round(rect.width * this.dpr);
@@ -1461,6 +1523,22 @@ export class AsciiPortraitGL implements Module {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 
     this.canvas.dataset.glGrid = `${this.cols}x${this.rows}`;
+    this.dimensionado = true;
+    // La textura de luma se acaba de reasignar vacía: hay que volver a muestrear, también la
+    // foto estática, que si no se quedaría en negro tras girar el teléfono.
+    if (this.ready && this.reduced && this.isVideo && this.clipEl) {
+      // Con reduced-motion el vídeo está pausado, y en WebKit un vídeo pausado sube la textura
+      // en negro: se le deja dar un fotograma y el bucle lo muestrea y lo vuelve a pausar.
+      const v = this.clipEl;
+      void v.play().catch(() => {});
+      void this.primerFotograma(v).then(() => {
+        this.sampleSeq = 0;
+        this.lastSample = 0;
+      });
+    } else {
+      this.sampleSeq = 0;
+      this.lastSample = 0;
+    }
   }
 
   private atlasGrid: [number, number] = [6, 6];
@@ -1739,8 +1817,13 @@ export class AsciiPortraitGL implements Module {
   }
 
   private readonly loop = (): void => {
+    // Sin tamaño (canvas oculto) el bucle se PARA del todo en vez de dar vueltas en vacío: así el
+    // pie oculto en móvil no cuesta nada por fotograma. Lo relanza `alCambiarTamano` al volver.
+    if (!this.ready || !this.dimensionado) {
+      this.raf = 0;
+      return;
+    }
     this.raf = requestAnimationFrame(this.loop);
-    if (!this.ready) return;
 
     const t0 = performance.now();
     const now = t0;
@@ -1985,6 +2068,9 @@ export class AsciiPortraitGL implements Module {
 
   destroy(): void {
     cancelAnimationFrame(this.raf);
+    cancelAnimationFrame(this.resizePendiente);
+    this.ro?.disconnect();
+    this.alTenerTamano = null;
     this.ready = false;
     this.canvas.removeEventListener('pointermove', this.onPointerMove);
     this.canvas.removeEventListener('pointermove', this.avisarHoverBloqueado);
