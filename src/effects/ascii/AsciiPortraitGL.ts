@@ -868,6 +868,26 @@ export class AsciiPortraitGL implements Module {
   /** Último rechazo de `play()`, para el panel de `?diag`. Público a propósito. */
   playError: string | null = null;
 
+  /**
+   * Etapa del arranque y avisos del medio, para `?diag` (Fase 4b de exp-aktiv, 2026-12-24). En
+   * el iPhone de Javier el motor se quedaba sin arrancar SIN error y sin `<video>` en el DOM, y
+   * desde fuera no se puede saber en qué `await` se para: esto lo enseña en su pantalla. Los
+   * avisos llevan los ms desde que se creó el motor y el `readyState` en ese instante.
+   */
+  etapa = 'constructor';
+  readonly avisosMedio: string[] = [];
+  private readonly t0Motor = performance.now();
+
+  /** La fuente aunque aún no esté en el DOM (el panel solo ve las que ya están). Solo lectura. */
+  get fuente(): HTMLVideoElement | HTMLImageElement {
+    return this.video;
+  }
+
+  private ponerEtapa(e: string): void {
+    this.etapa = e;
+    this.canvas.dataset.glEtapa = e;
+  }
+
   /** Ganancia fija en vez de la curva. `null` = curva. Gancho de sondas y de `?glgain`. */
   gainOverride: number | null = null;
   /**
@@ -968,6 +988,34 @@ export class AsciiPortraitGL implements Module {
       v.preload = 'auto';
       // `autoplay` en el elemento no basta cuando se crea por JS y no está en el DOM.
       v.setAttribute('muted', '');
+      for (const ev of [
+        'loadstart',
+        'progress',
+        'suspend',
+        'stalled',
+        'loadedmetadata',
+        'loadeddata',
+        'canplay',
+        'canplaythrough',
+        'playing',
+        'waiting',
+        'pause',
+        'error',
+      ]) {
+        v.addEventListener(ev, () => {
+          const txt = `${Math.round(performance.now() - this.t0Motor)}ms ${ev} rs=${v.readyState} net=${v.networkState}`;
+          // Los `progress` llegan en ráfaga mientras descarga y empujarían fuera de la lista los
+          // avisos que importan (`loadedmetadata`, `loadeddata`): los seguidos se agrupan.
+          const ultimo = this.avisosMedio.at(-1);
+          if (ev === 'progress' && ultimo?.includes(' progress')) {
+            const n = Number(/×(\d+)$/.exec(ultimo)?.[1] ?? 1) + 1;
+            this.avisosMedio[this.avisosMedio.length - 1] = `${txt} ×${n}`;
+            return;
+          }
+          if (this.avisosMedio.length >= 24) this.avisosMedio.shift();
+          this.avisosMedio.push(txt);
+        });
+      }
       this.video = v;
     } else {
       const img = new Image();
@@ -981,6 +1029,7 @@ export class AsciiPortraitGL implements Module {
   private async init(): Promise<void> {
     const gl = this.gl;
 
+    this.ponerEtapa('compilando shaders');
     this.lumaProg = link(gl, LUMA_FS);
     this.glyphProg = link(gl, GLYPH_FS);
     this.bleedProg = link(gl, BLEED_FS);
@@ -1004,6 +1053,9 @@ export class AsciiPortraitGL implements Module {
       this.bleedFbo.push(f);
     }
 
+    this.ponerEtapa(
+      this.isVideo ? 'esperando loadeddata (vídeo aún fuera del DOM)' : 'esperando load (foto)',
+    );
     await new Promise<void>((resolve, reject) => {
       const el = this.video;
       const ok = this.isVideo
@@ -1021,6 +1073,7 @@ export class AsciiPortraitGL implements Module {
       // El orden importa: primero se anota el tamaño real (aún fuera del DOM, ver `srcSize`),
       // y solo después se inserta.
       this.srcSize = [v.videoWidth, v.videoHeight];
+      this.ponerEtapa('insertando vídeo y esperando play()');
       this.attachVideo(v);
       // Se reproduce TAMBIÉN con reduced-motion, aunque el retrato vaya a quedarse quieto: un
       // vídeo que nunca se ha reproducido no ha presentado ningún frame, y sin frame presentado
@@ -1034,9 +1087,13 @@ export class AsciiPortraitGL implements Module {
         // dibuja pase lo que pase". El panel de `?diag` lo enseña.
         this.playError = `${e.name}: ${e.message}`;
       });
-      if (this.reduced) await this.esperarFramePresentado(v);
+      if (this.reduced) {
+        this.ponerEtapa('esperando frame presentado (reduced-motion)');
+        await this.esperarFramePresentado(v);
+      }
     }
 
+    this.ponerEtapa('dimensionando');
     this.resize();
     if (this.opts.interactive) {
       if (this.opts.hover) this.engancharHover();
@@ -1047,6 +1104,7 @@ export class AsciiPortraitGL implements Module {
     this.canvas.dataset.glMode = 'ascii';
     this.ready = true;
     this.canvas.dataset.glReady = '1';
+    this.ponerEtapa('listo');
     this.loop();
 
     // Si el reveal se pidió antes de estar listos, se lanza ahora que ya hay rejilla.

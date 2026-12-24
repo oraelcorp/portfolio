@@ -87,8 +87,28 @@ function informe(): string {
   );
   L.push('');
 
+  // --- arranque del motor (Fase 4b de exp-aktiv) ----------------------------------------
+  // Sin esto, "sin motor y sin <video>" no dice en qué `await` se paró el arranque.
+  const motor = (
+    window as unknown as {
+      __asciiGL?: { etapa?: string; avisosMedio?: string[]; fuente?: HTMLVideoElement | HTMLImageElement };
+    }
+  ).__asciiGL;
+  linea('ETAPA', motor ? (motor.etapa ?? '(sin dato)') : 'NO HAY MOTOR WebGL (¿no se creó?)');
+  L.push('');
+
   // --- el <video>, que es donde estaba la causa raíz -----------------------------------
-  if (!v) {
+  const suelto = motor?.fuente instanceof HTMLVideoElement && !motor.fuente.isConnected ? motor.fuente : null;
+  if (!v && suelto) {
+    linea(
+      'VIDEO',
+      `FUERA DEL DOM rs=${suelto.readyState} net=${suelto.networkState} paused=${suelto.paused}`,
+    );
+    linea(
+      '',
+      `t=${suelto.currentTime.toFixed(2)} intrinseco=${suelto.videoWidth}x${suelto.videoHeight} err=${suelto.error?.code ?? '-'} buffered=${suelto.buffered.length ? suelto.buffered.end(0).toFixed(2) : '-'}s`,
+    );
+  } else if (!v) {
     linea('VIDEO', 'NO HAY <video> EN EL DOM  <-- el arreglo no ha llegado a este teléfono');
   } else {
     const cs = getComputedStyle(v);
@@ -111,6 +131,10 @@ function informe(): string {
     const gl = (window as unknown as { __asciiGL?: { playError?: string } }).__asciiGL;
     linea('PLAY()', gl?.playError ?? '(sin error)');
   }
+  const avisos = motor?.avisosMedio ?? [];
+  linea('AVISOS', avisos.length ? '' : '(ninguno del <video>)');
+  // Los primeros: lo que importa es hasta qué aviso llegó el arranque, no los del bucle.
+  for (const a of avisos.slice(0, 12)) L.push(`  ${a}`);
   L.push('');
   // Bug 2, comprobable a ojo en el propio teléfono: se abre el menú, se toca un enlace y se
   // mira si `y` cambia. `lenis-stopped` es la clase que Lenis pone en <html> mientras está
