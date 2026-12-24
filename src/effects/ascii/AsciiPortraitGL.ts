@@ -133,6 +133,15 @@ export interface AsciiGLOptions {
   /** Avisa del cambio ascii<->color, para sincronizar el rótulo y `aria-pressed` (§8). */
   onModeChange?: (mode: 'ascii' | 'color') => void;
   /**
+   * Foto de respaldo cuando `src` es un vídeo que no llega a dar fotogramas (Fase 4b de
+   * exp-aktiv): `play()` rechazado —el modo de bajo consumo de iOS lo hace incluso con vídeo
+   * mudo— o ningún fotograma en `ARRANQUE_TOPE_MS`. Con ella el hero nunca se queda vacío, y en
+   * cuanto el vídeo dé fotogramas se vuelve a él. Vacío = sin respaldo.
+   */
+  fallbackSrc?: string;
+  /** Encuadre de la foto de respaldo: el de `zoom`/`focus` está calculado para el recorte del vídeo. */
+  fallbackFrame?: { zoom: number; focus: { x: number; y: number } };
+  /**
    * Filtro de la textura del atlas de glifos. Existe para poder MEDIR la sospecha de que el
    * bilineal difumina los caracteres (checkpoint A) en vez de discutirla: `?glatlas=nearest`.
    * Sobre el papel da igual —el muestreo cae en centros de téxel— pero eso hay que comprobarlo.
@@ -152,6 +161,12 @@ const SHIMMER_RATE = 0.03;
 const WAVE_BAND = 7;
 /** Tope de muestreo, igual que en 2D: el vídeo va a 24 fps, no hace falta releerlo por frame. */
 const SAMPLE_HZ = 30;
+/**
+ * Tope de cada espera del arranque del vídeo (metadatos, primer fotograma). Pasado, entra la foto
+ * de respaldo y el motor arranca igual. Fase 4b de exp-aktiv: sin tope, el iPhone de Javier se
+ * quedaba esperando `loadeddata` para siempre y el hero salía vacío.
+ */
+const ARRANQUE_TOPE_MS = 3000;
 
 // Sangría de color (§6.3 punto 13). Mismos valores que el Canvas 2D: están medidos allí.
 const BLEED_CELLS = 26;
@@ -767,6 +782,41 @@ function link(gl: WebGL2RenderingContext, fs: string): WebGLProgram {
   return p;
 }
 
+const esperarMs = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Espera un evento con tope. Resuelve `true` si llegó (o si `yaEsta()` ya se cumplía) y `false`
+ * si venció el tope: NUNCA se queda colgada, que es lo que pasaba en el iPhone (Fase 4b).
+ */
+function esperarEvento(
+  el: EventTarget,
+  tipo: string,
+  yaEsta: () => boolean,
+  topeMs: number,
+): Promise<boolean> {
+  if (yaEsta()) return Promise.resolve(true);
+  return new Promise<boolean>((resolve) => {
+    const t = setTimeout(() => {
+      el.removeEventListener(tipo, ok);
+      resolve(false);
+    }, topeMs);
+    const ok = (): void => {
+      clearTimeout(t);
+      resolve(true);
+    };
+    el.addEventListener(tipo, ok, { once: true });
+  });
+}
+
+/** Carga una imagen; rechaza si falla. */
+function cargarImagen(img: HTMLImageElement): Promise<void> {
+  if (img.complete && img.naturalWidth > 0) return Promise.resolve();
+  return new Promise<void>((resolve, reject) => {
+    img.addEventListener('load', () => resolve(), { once: true });
+    img.addEventListener('error', () => reject(new Error(`La imagen no cargó: ${img.src}`)), { once: true });
+  });
+}
+
 function readToken(name: string, fallback: string): string {
   const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   return v || fallback;
@@ -798,8 +848,18 @@ export class AsciiPortraitGL implements Module {
    * Comparar GL+vídeo contra 2D+foto mezcla el cambio de motor con el cambio de material y no
    * demuestra nada. Ver `scripts/check-gl-parity.ts`.
    */
-  private readonly video: HTMLVideoElement | HTMLImageElement;
-  private readonly isVideo: boolean;
+  private video: HTMLVideoElement | HTMLImageElement;
+  /** La fuente ACTIVA es vídeo. Cambia si entra la foto de respaldo (Fase 4b de exp-aktiv). */
+  private isVideo: boolean;
+  /** El <video> si `src` es un vídeo, aunque la fuente activa sea la foto de respaldo. */
+  private readonly clipEl: HTMLVideoElement | null;
+  /** La foto de respaldo, cargada solo si hace falta. */
+  private foto: HTMLImageElement | null = null;
+  /** Encuadre del vídeo, para restaurarlo al volver de la foto. */
+  private marcoVideo: { zoom: number; focus: { x: number; y: number } } | null = null;
+  /** Fuente en pantalla y por qué entró la foto. Públicos para `?diag`. */
+  fuenteActual: 'video' | 'foto' = 'video';
+  motivoFoto: string | null = null;
 
   private lumaProg!: WebGLProgram;
   private glyphProg!: WebGLProgram;
@@ -878,9 +938,12 @@ export class AsciiPortraitGL implements Module {
   readonly avisosMedio: string[] = [];
   private readonly t0Motor = performance.now();
 
-  /** La fuente aunque aún no esté en el DOM (el panel solo ve las que ya están). Solo lectura. */
-  get fuente(): HTMLVideoElement | HTMLImageElement {
-    return this.video;
+  /**
+   * El <video> aunque aún no esté en el DOM o la fuente activa sea la foto: el panel de `?diag`
+   * solo ve los que ya están insertados. `source` devuelve la fuente ACTIVA. Solo lectura.
+   */
+  get clip(): HTMLVideoElement | null {
+    return this.clipEl;
   }
 
   private ponerEtapa(e: string): void {
@@ -963,6 +1026,8 @@ export class AsciiPortraitGL implements Module {
       exposure: true,
       interactive: true,
       onModeChange: () => {},
+      fallbackSrc: '',
+      fallbackFrame: { zoom: 1, focus: { x: 0.5, y: 0.5 } },
       ...options,
     };
 
@@ -1017,11 +1082,15 @@ export class AsciiPortraitGL implements Module {
         });
       }
       this.video = v;
+      this.clipEl = v;
     } else {
       const img = new Image();
       img.src = this.opts.src;
       this.video = img;
+      this.clipEl = null;
+      this.fuenteActual = 'foto';
     }
+    this.canvas.dataset.glFuente = this.fuenteActual;
 
     void this.init();
   }
@@ -1053,44 +1122,11 @@ export class AsciiPortraitGL implements Module {
       this.bleedFbo.push(f);
     }
 
-    this.ponerEtapa(
-      this.isVideo ? 'esperando loadeddata (vídeo aún fuera del DOM)' : 'esperando load (foto)',
-    );
-    await new Promise<void>((resolve, reject) => {
-      const el = this.video;
-      const ok = this.isVideo
-        ? (el as HTMLVideoElement).readyState >= 2
-        : (el as HTMLImageElement).complete && (el as HTMLImageElement).naturalWidth > 0;
-      if (ok) {
-        resolve();
-        return;
-      }
-      el.addEventListener(this.isVideo ? 'loadeddata' : 'load', () => resolve(), { once: true });
-      el.addEventListener('error', () => reject(new Error('La fuente no cargó')), { once: true });
-    });
-    if (this.isVideo) {
-      const v = this.video as HTMLVideoElement;
-      // El orden importa: primero se anota el tamaño real (aún fuera del DOM, ver `srcSize`),
-      // y solo después se inserta.
-      this.srcSize = [v.videoWidth, v.videoHeight];
-      this.ponerEtapa('insertando vídeo y esperando play()');
-      this.attachVideo(v);
-      // Se reproduce TAMBIÉN con reduced-motion, aunque el retrato vaya a quedarse quieto: un
-      // vídeo que nunca se ha reproducido no ha presentado ningún frame, y sin frame presentado
-      // WebKit sube una textura en negro. Medido con `diag-movil.ts --reducido`: antes de esto,
-      // con reduced-motion el retrato salía vacío en WebKit (tinta 0 durante los 14 s) — el
-      // mismo hueco del bug, para todo el que lleve el ajuste puesto en el teléfono. Se le deja
-      // dar un frame, el bucle lo muestrea una vez y ahí mismo se congela (ver `loop`).
-      await v.play().catch((e: Error) => {
-        // Se anota en vez de tragárselo: en un teléfono sin depurador, saber que `play()` fue
-        // rechazado (y con qué nombre) es la diferencia entre "lo bloquea la política" y "no
-        // dibuja pase lo que pase". El panel de `?diag` lo enseña.
-        this.playError = `${e.name}: ${e.message}`;
-      });
-      if (this.reduced) {
-        this.ponerEtapa('esperando frame presentado (reduced-motion)');
-        await this.esperarFramePresentado(v);
-      }
+    if (this.clipEl) {
+      await this.arrancarVideo(this.clipEl);
+    } else {
+      this.ponerEtapa('esperando load (foto)');
+      await cargarImagen(this.video as HTMLImageElement);
     }
 
     this.ponerEtapa('dimensionando');
@@ -1113,6 +1149,173 @@ export class AsciiPortraitGL implements Module {
       this.pendingReveal = null;
       this.reveal(d);
     }
+  }
+
+  /**
+   * Arranque del vídeo, con el orden que funciona en el iPhone (Fase 4b de exp-aktiv, 2026-12-24).
+   *
+   * Antes se esperaba `loadeddata` con el vídeo FUERA del DOM y sin `play()`, y solo después se
+   * insertaba. Medido con `?diag` en el iPhone de Javier (iOS 27, Chrome = WebKit): ese vídeo
+   * llega a `loadedmetadata` (rs=1) a los 157 ms, iOS suspende la carga (net=1) y `loadeddata`
+   * no llega nunca, ni `error`. El arranque se quedaba esperando sin salida: sin motor, canvas en
+   * 300x150 y hero vacío desde la Fase 8. Chrome y el WebKit de escritorio sí lo descodifican
+   * fuera del DOM, por eso ninguna sonda lo vio; ahora lo simula `check-arranque-movil.ts`.
+   *
+   * Orden nuevo, y por qué cada paso va donde va:
+   *   1. metadatos, aún FUERA del DOM — iOS sí los da, y es el único momento en que
+   *      `videoWidth/Height` valen el tamaño del clip (dentro del DOM WebKit da el de la caja,
+   *      ver `srcSize`);
+   *   2. insertar y `play()` — sin esto iOS no descodifica nada;
+   *   3. esperar al PRIMER FOTOGRAMA PRESENTADO, no a `loadeddata`: WebKit sube a la textura lo
+   *      presentado, no lo descodificado.
+   * Cada espera tiene tope (`ARRANQUE_TOPE_MS`). Si `play()` es rechazado entra la foto AL
+   * MOMENTO; si vence un tope, también. Con la foto puesta se sigue esperando al vídeo y en
+   * cuanto dé un fotograma se vuelve a él (`volverAlVideo`).
+   */
+  private async arrancarVideo(v: HTMLVideoElement): Promise<void> {
+    this.ponerEtapa('esperando loadedmetadata (fuera del DOM)');
+    const meta = await esperarEvento(v, 'loadedmetadata', () => v.readyState >= 1, ARRANQUE_TOPE_MS);
+    if (meta && v.videoWidth > 0) this.srcSize = [v.videoWidth, v.videoHeight];
+
+    this.ponerEtapa('insertando vídeo y llamando a play()');
+    this.attachVideo(v);
+    // Se reproduce TAMBIÉN con reduced-motion, aunque el retrato vaya a quedarse quieto: un
+    // vídeo que nunca se ha reproducido no ha presentado ningún frame, y sin frame presentado
+    // WebKit sube una textura en negro (medido con `diag-movil.ts --reducido`). Se le deja dar
+    // un frame, el bucle lo muestrea una vez y ahí mismo se congela (ver `loop`).
+    const reproduccion = v.play().then(
+      () => 'ok' as const,
+      (e: Error) => {
+        // Se anota en vez de tragárselo: el panel de `?diag` lo enseña.
+        this.playError = `${e.name}: ${e.message}`;
+        return 'rechazado' as const;
+      },
+    );
+
+    this.ponerEtapa('esperando el primer fotograma');
+    const fotograma = this.primerFotograma(v);
+    const resultado = await Promise.race([
+      fotograma.then(() => 'fotograma' as const),
+      // Un `play()` resuelto no decide nada (puede no dar fotogramas): solo el rechazo corta.
+      reproduccion.then((r) => (r === 'rechazado' ? r : new Promise<never>(() => {}))),
+      esperarMs(ARRANQUE_TOPE_MS).then(() => 'tope' as const),
+    ]);
+
+    if (resultado === 'fotograma') return;
+    if (!this.opts.fallbackSrc) {
+      // Sin respaldo se arranca igual con el vídeo: si los fotogramas llegan más tarde, el
+      // bucle los recoge. Mejor un retrato que tarda que un motor que no arranca nunca.
+      this.ponerEtapa(`sin fotogramas y sin respaldo (${resultado})`);
+      return;
+    }
+    await this.usarFoto(
+      resultado === 'rechazado'
+        ? `play() rechazado: ${this.playError ?? '?'}`
+        : meta
+          ? `sin fotogramas en ${ARRANQUE_TOPE_MS} ms`
+          : `sin metadatos en ${ARRANQUE_TOPE_MS} ms`,
+    );
+    // Con la foto puesta se sigue esperando al vídeo: una red lenta que termina, o el primer
+    // toque, que vuelve a llamar a `play()` (`onFirstGesture`) — el caso del bajo consumo.
+    void fotograma.then(() => this.volverAlVideo());
+  }
+
+  /**
+   * Primer fotograma PRESENTADO del vídeo, con su tamaño real si el navegador lo da.
+   *
+   * `requestVideoFrameCallback` es la señal exacta (y su `metadata` trae el tamaño del clip, no
+   * el de la caja). A la vez se escucha `playing` + `timeupdate` con `currentTime > 0`, que es el
+   * respaldo donde no exista; se usan los dos y gana el primero, así que ninguna implementación
+   * a medias puede volver a dejar el arranque esperando sin salida (petición de Javier). No tiene
+   * tope propio: lo pone quien espera.
+   *
+   * Solo cuenta un fotograma con el vídeo REPRODUCIÉNDOSE. Chrome presenta el primer fotograma
+   * de un vídeo pausado en cuanto lo carga, y `requestVideoFrameCallback` lo avisa aunque `play()`
+   * haya sido rechazado; pero en WebKit un vídeo pausado sube la textura EN NEGRO (medido en
+   * `diag-movil.ts`, ver `attachVideo`), así que darlo por bueno dejaría el hero vacío otra vez.
+   * Lo destapó `check-arranque-movil` en los escenarios de bajo consumo y sin fotogramas.
+   */
+  private primerFotograma(v: HTMLVideoElement): Promise<void> {
+    return new Promise<void>((resolve) => {
+      let hecho = false;
+      const listo = (w?: number, h?: number): void => {
+        if (hecho) return;
+        hecho = true;
+        v.removeEventListener('timeupdate', alAvanzar);
+        v.removeEventListener('playing', alSonar);
+        // Si los metadatos no llegaron fuera del DOM, el tamaño bueno sale de aquí.
+        if (!this.srcSize && w && h) this.srcSize = [w, h];
+        resolve();
+      };
+      let sonando = !v.paused;
+      const alSonar = (): void => {
+        sonando = true;
+      };
+      const alAvanzar = (): void => {
+        if (sonando && !v.paused && v.currentTime > 0) listo();
+      };
+      v.addEventListener('playing', alSonar);
+      v.addEventListener('timeupdate', alAvanzar);
+      const rvfc = (
+        v as HTMLVideoElement & {
+          requestVideoFrameCallback?: (
+            cb: (ahora: number, meta: { width: number; height: number }) => void,
+          ) => number;
+        }
+      ).requestVideoFrameCallback;
+      if (typeof rvfc === 'function') {
+        const pedir = (): void => {
+          rvfc.call(v, (_ahora, meta) => {
+            // Presentado pero pausado: no vale. Se pide el siguiente, que llegará al reproducirse.
+            if (v.paused) pedir();
+            else listo(meta.width, meta.height);
+          });
+        };
+        pedir();
+      }
+    });
+  }
+
+  /** Cambia la fuente activa a la foto de respaldo, sin reiniciar la onda de entrada. */
+  private async usarFoto(motivo: string): Promise<void> {
+    this.ponerEtapa(`cargando foto de respaldo (${motivo})`);
+    if (!this.foto) {
+      const img = new Image();
+      img.src = this.opts.fallbackSrc;
+      this.foto = img;
+    }
+    try {
+      await cargarImagen(this.foto);
+    } catch {
+      // Si ni la foto carga, se sigue con el vídeo: es lo único que queda.
+      this.ponerEtapa(`la foto de respaldo no cargó (${motivo})`);
+      return;
+    }
+    if (this.fuenteActual === 'foto') return;
+    this.marcoVideo = { zoom: this.opts.zoom, focus: this.opts.focus };
+    this.video = this.foto;
+    this.isVideo = false;
+    this.motivoFoto = motivo;
+    this.fuenteActual = 'foto';
+    this.canvas.dataset.glFuente = 'foto';
+    // La ganancia de exposición se calibró para el vídeo; la foto va tal cual (como en `?glphoto`).
+    this.gain = 1;
+    this.setFrame(this.opts.fallbackFrame);
+    this.sampleSeq = 0; // la foto es estática: el bucle la muestrea una vez
+  }
+
+  /** Vuelve al vídeo en cuanto da fotogramas, restaurando su encuadre. */
+  private volverAlVideo(): void {
+    if (!this.clipEl || this.fuenteActual === 'video') return;
+    this.video = this.clipEl;
+    this.isVideo = true;
+    this.fuenteActual = 'video';
+    this.canvas.dataset.glFuente = 'video';
+    if (this.marcoVideo) this.setFrame(this.marcoVideo);
+    this.sampleSeq = 0;
+    this.lastSample = 0;
+    // Con reduced-motion NO se pausa aquí: pausar antes de muestrear deja la textura en negro en
+    // WebKit. El bucle lo pausa justo después del primer muestreo (ver `loop`).
   }
 
   /**
@@ -1172,37 +1375,22 @@ export class AsciiPortraitGL implements Module {
     document.addEventListener('touchstart', this.onFirstGesture, { once: true, passive: true });
   }
 
-  /**
-   * Espera a que el vídeo PRESENTE un frame (no solo a que lo tenga descodificado, que es lo
-   * que dice `readyState`). `requestVideoFrameCallback` es exactamente esa señal; donde no
-   * exista, dos vueltas de rAF y un tope de 1 s, que es de sobra para un frame ya cargado.
-   */
-  private esperarFramePresentado(v: HTMLVideoElement): Promise<void> {
-    return new Promise<void>((resolve) => {
-      let hecho = false;
-      const listo = (): void => {
-        if (hecho) return;
-        hecho = true;
-        resolve();
-      };
-      const rvfc = (v as HTMLVideoElement & { requestVideoFrameCallback?: (cb: () => void) => number })
-        .requestVideoFrameCallback;
-      if (typeof rvfc === 'function') rvfc.call(v, listo);
-      else requestAnimationFrame(() => requestAnimationFrame(listo));
-      setTimeout(listo, 1000);
-    });
-  }
-
+  // Los dos manejadores van sobre `clipEl` y no sobre la fuente ACTIVA: con la foto de respaldo
+  // puesta, `this.video` es una imagen, y es justo cuando más falta hace relanzar el vídeo.
   private readonly onVideoPause = (): void => {
     // `destroy()` pone `ready` a false antes de pausar: así su pausa no se deshace sola.
-    if (!this.ready || this.reduced || this.frozen) return;
-    void (this.video as HTMLVideoElement).play().catch(() => {});
+    if (!this.ready || this.reduced || this.frozen || !this.clipEl) return;
+    void this.clipEl.play().catch(() => {});
   };
 
   private readonly onFirstGesture = (): void => {
-    if (!this.isVideo || this.reduced) return;
-    const v = this.video as HTMLVideoElement;
-    if (v.paused) void v.play().catch(() => {});
+    const v = this.clipEl;
+    if (!v || this.reduced || !v.paused) return;
+    void v.play().catch(() => {
+      // Si este toque tampoco bastó, se espera al siguiente: con el bajo consumo de iOS, el
+      // gesto es lo único que puede devolver el vídeo, y un solo intento lo perdería para siempre.
+      document.addEventListener('pointerdown', this.onFirstGesture, { once: true, passive: true });
+    });
   };
 
   private makeTexture(filter: number): WebGLTexture {
@@ -1280,8 +1468,10 @@ export class AsciiPortraitGL implements Module {
   /** Recorte `cover` en UV, con el zoom aplicado. Calco del §6.3 punto 2. */
   private srcRect(): [number, number, number, number] {
     // `srcSize` manda cuando existe: es el tamaño leído antes de insertar el vídeo (ver arriba).
+    // Solo con el vídeo activo: con la foto de respaldo vale el tamaño natural de la foto.
+    const tam = this.isVideo ? this.srcSize : null;
     const vw =
-      (this.srcSize?.[0] ??
+      (tam?.[0] ??
         (this.isVideo
           ? (this.video as HTMLVideoElement).videoWidth
           : (this.video as HTMLImageElement).naturalWidth)) ||
@@ -1800,8 +1990,9 @@ export class AsciiPortraitGL implements Module {
     this.canvas.removeEventListener('pointermove', this.avisarHoverBloqueado);
     this.canvas.removeEventListener('pointerleave', this.onPointerLeave);
     this.canvas.removeEventListener('click', this.onClick);
-    if (this.isVideo) {
-      const v = this.video as HTMLVideoElement;
+    // `clipEl` y no la fuente activa: con la foto de respaldo puesta, el vídeo sigue en el DOM.
+    if (this.clipEl) {
+      const v = this.clipEl;
       v.removeEventListener('pause', this.onVideoPause);
       v.removeEventListener('ended', this.onVideoPause);
       document.removeEventListener('pointerdown', this.onFirstGesture);

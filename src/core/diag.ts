@@ -91,14 +91,27 @@ function informe(): string {
   // Sin esto, "sin motor y sin <video>" no dice en qué `await` se paró el arranque.
   const motor = (
     window as unknown as {
-      __asciiGL?: { etapa?: string; avisosMedio?: string[]; fuente?: HTMLVideoElement | HTMLImageElement };
+      __asciiGL?: {
+        etapa?: string;
+        avisosMedio?: string[];
+        clip?: HTMLVideoElement | null;
+        fuenteActual?: string;
+        motivoFoto?: string | null;
+      };
     }
   ).__asciiGL;
   linea('ETAPA', motor ? (motor.etapa ?? '(sin dato)') : 'NO HAY MOTOR WebGL (¿no se creó?)');
+  // Qué se está dibujando: el vídeo, o la foto de respaldo y por qué entró.
+  linea(
+    'FUENTE',
+    motor
+      ? `${motor.fuenteActual ?? '?'}${motor.motivoFoto ? `  (foto porque: ${motor.motivoFoto})` : ''}`
+      : '-',
+  );
   L.push('');
 
   // --- el <video>, que es donde estaba la causa raíz -----------------------------------
-  const suelto = motor?.fuente instanceof HTMLVideoElement && !motor.fuente.isConnected ? motor.fuente : null;
+  const suelto = motor?.clip && !motor.clip.isConnected ? motor.clip : null;
   if (!v && suelto) {
     linea(
       'VIDEO',
