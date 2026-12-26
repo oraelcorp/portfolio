@@ -1861,6 +1861,7 @@ export class AsciiPortraitGL implements Module {
     }
 
     this.draw();
+    this.cuadros++;
     this.tFrame = performance.now() - t0;
 
     this.canvas.dataset.glMs = `${this.tFrame.toFixed(2)}`;
@@ -1871,6 +1872,12 @@ export class AsciiPortraitGL implements Module {
     this.canvas.dataset.glUpload = `${this.tUpload.toFixed(2)}`;
     this.canvas.dataset.glSample = `${this.tSample.toFixed(2)}`;
   };
+
+  /** Cuadros dibujados y muestreos del vídeo desde el arranque, para los cuadros por segundo de `?diag`. */
+  cuadros = 0;
+  get muestreos(): number {
+    return this.sampleSeq;
+  }
 
   private sampleSeq = 0;
 

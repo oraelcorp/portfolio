@@ -12,6 +12,7 @@
 //   3. ¿Está el <video> EN el DOM, y con qué estilo calculado? (el arreglo depende de eso)
 //   4. ¿Ha cargado y está reproduciéndose, o `play()` fue rechazado?
 //   5. ¿Llega tinta al canvas? — que es lo único que decide si se ve o no se ve.
+//   6. ¿A cuántos cuadros por segundo va el retrato en ESTE teléfono? (medición de 10 s)
 
 import type { Module } from './utils.ts';
 
@@ -20,6 +21,110 @@ position:fixed;left:0;right:0;bottom:0;z-index:2147483647;max-height:70vh;overfl
 background:#000;color:#0f0;font:11px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;
 padding:8px 10px;border-top:2px solid #0f0;white-space:pre-wrap;word-break:break-word;
 -webkit-user-select:text;user-select:text`;
+
+/** Lo que el panel lee del motor del retrato. */
+interface Motor {
+  etapa?: string;
+  avisosMedio?: string[];
+  clip?: HTMLVideoElement | null;
+  fuenteActual?: string;
+  motivoFoto?: string | null;
+  playError?: string;
+  cuadros?: number;
+  muestreos?: number;
+  lastFrameMs?: number;
+}
+const elMotor = (): Motor | undefined => (window as unknown as { __asciiGL?: Motor }).__asciiGL;
+
+const MEDIR_S = 10;
+const LIBRE_S = 3;
+/** Resultado de la última medición de cuadros por segundo, ya en texto. */
+let fps: string[] = ['FPS       (se mide solo al terminar de aparecer el retrato)'];
+
+/** Intervalos entre cuadros de la página durante `s` segundos. */
+function intervalos(s: number, porCuadro: () => void = () => {}): Promise<number[]> {
+  return new Promise((ok) => {
+    const d: number[] = [];
+    let t0 = 0;
+    let antes = 0;
+    const paso = (t: number): void => {
+      if (t0 === 0) t0 = t;
+      else {
+        d.push(t - antes);
+        porCuadro();
+      }
+      antes = t;
+      if (t - t0 < s * 1000) requestAnimationFrame(paso);
+      else ok(d);
+    };
+    requestAnimationFrame(paso);
+  });
+}
+
+/**
+ * Cuadros por segundo del retrato, y los que da el teléfono SIN él. Hacen falta los dos: con bajo
+ * consumo iOS limita la página a 30, y sin la referencia ese tope parecería culpa del retrato.
+ */
+async function medirFps(): Promise<void> {
+  const m = elMotor();
+  const canvas = document.querySelector<HTMLCanvasElement>('[data-ascii]');
+  if (!m || !canvas) {
+    fps = ['FPS       no hay motor WebGL que medir'];
+    return;
+  }
+  const cuadros0 = m.cuadros ?? 0;
+  const muestreos0 = m.muestreos ?? 0;
+  const ms: number[] = [];
+
+  // Cuadros nuevos del vídeo, si está en marcha y el navegador los cuenta
+  let delVideo = 0;
+  let midiendo = true;
+  const clip = m.clip?.isConnected && 'requestVideoFrameCallback' in m.clip ? m.clip : null;
+  const alCuadro = (): void => {
+    delVideo++;
+    if (midiendo) clip?.requestVideoFrameCallback(alCuadro);
+  };
+  clip?.requestVideoFrameCallback(alCuadro);
+
+  const d = await intervalos(MEDIR_S, () => ms.push(m.lastFrameMs ?? 0));
+  midiendo = false;
+  const s = d.reduce((a, b) => a + b, 0) / 1000;
+  const retrato = ((m.cuadros ?? 0) - cuadros0) / s;
+  const muestreos = ((m.muestreos ?? 0) - muestreos0) / s;
+  const fuente = m.fuenteActual ?? '?';
+
+  // Sin caja, el motor para su bucle (y lo reanuda al volver): lo que queda es el resto de la página
+  canvas.style.display = 'none';
+  const libre = await intervalos(LIBRE_S);
+  canvas.style.display = '';
+
+  const orden = (v: number[]): number[] => [...v].sort((a, b) => a - b);
+  const pct = (v: number[], p: number): number => orden(v)[Math.floor(p * (v.length - 1))] ?? 0;
+  const cadencia = pct(libre, 0.5);
+  const lentos = d.filter((x) => x > cadencia * 1.5).length;
+  const libreFps = libre.length / (libre.reduce((a, b) => a + b, 0) / 1000);
+  const peor = Math.max(...d);
+  fps = [
+    `FPS       RETRATO ${retrato.toFixed(1)}  ·  SIN RETRATO ${libreFps.toFixed(1)}`,
+    `          lentos ${((100 * lentos) / d.length).toFixed(1)} % · peor cuadro ${peor.toFixed(0)} ms · dibujo p90 ${pct(ms, 0.9).toFixed(1)} ms`,
+    `          fuente=${fuente} · video ${clip ? (delVideo / s).toFixed(1) : '-'}/s · muestreos ${muestreos.toFixed(1)}/s · ${s.toFixed(0)} s · ${new Date().toLocaleTimeString()}`,
+  ];
+  if (peor > 1000)
+    fps.push('          OJO: la página se quedó parada a mitad (¿otra app?). Repite con MEDIR FPS.');
+}
+
+/** Se pregunta UNA vez: crear un contexto por refresco agota los del navegador y tira el del retrato. */
+let webgl2: string | null = null;
+function hayWebgl2(): string {
+  if (webgl2 === null) {
+    try {
+      webgl2 = document.createElement('canvas').getContext('webgl2') ? 'sí' : 'NO (fallback 2D)';
+    } catch {
+      webgl2 = 'excepción al pedirlo';
+    }
+  }
+  return webgl2;
+}
 
 /** Tinta del canvas, submuestreada: en un teléfono no hace falta leer 700x797 enteros. */
 function tinta(c: HTMLCanvasElement | null): number {
@@ -57,6 +162,7 @@ function informe(): string {
   const t = tinta(c);
   L.push(t > 200 ? '### RETRATO CON TINTA ###' : '### RETRATO VACIO ###');
   linea('TINTA', `${t}  (>200 = se ve algo)`);
+  L.push(...fps);
   L.push('');
   linea('BUILD', build);
   linea('PANTALLA', `${window.innerWidth}x${window.innerHeight} dpr ${window.devicePixelRatio}`);
@@ -65,13 +171,7 @@ function informe(): string {
   L.push('');
 
   // --- motor -------------------------------------------------------------------------
-  let webgl2: string;
-  try {
-    webgl2 = document.createElement('canvas').getContext('webgl2') ? 'sí' : 'NO (fallback 2D)';
-  } catch {
-    webgl2 = 'excepción al pedirlo';
-  }
-  linea('WEBGL2', webgl2);
+  linea('WEBGL2', hayWebgl2());
   linea('MOTOR', c?.dataset.glReady ? 'WebGL2' : c?.dataset.reveal !== undefined ? 'Canvas 2D' : '¿ninguno?');
   linea(
     'CANVAS',
@@ -89,17 +189,7 @@ function informe(): string {
 
   // --- arranque del motor (Fase 4b de exp-aktiv) ----------------------------------------
   // Sin esto, "sin motor y sin <video>" no dice en qué `await` se paró el arranque.
-  const motor = (
-    window as unknown as {
-      __asciiGL?: {
-        etapa?: string;
-        avisosMedio?: string[];
-        clip?: HTMLVideoElement | null;
-        fuenteActual?: string;
-        motivoFoto?: string | null;
-      };
-    }
-  ).__asciiGL;
+  const motor = elMotor();
   linea('ETAPA', motor ? (motor.etapa ?? '(sin dato)') : 'NO HAY MOTOR WebGL (¿no se creó?)');
   // Qué se está dibujando: el vídeo, o la foto de respaldo y por qué entró.
   linea(
@@ -141,8 +231,7 @@ function informe(): string {
       'V.ATTR',
       `muted=${v.muted} playsinline=${v.hasAttribute('playsinline')} webkit=${v.hasAttribute('webkit-playsinline')}`,
     );
-    const gl = (window as unknown as { __asciiGL?: { playError?: string } }).__asciiGL;
-    linea('PLAY()', gl?.playError ?? '(sin error)');
+    linea('PLAY()', motor?.playError ?? '(sin error)');
   }
   const avisos = motor?.avisosMedio ?? [];
   linea('AVISOS', avisos.length ? '' : '(ninguno del <video>)');
@@ -185,6 +274,7 @@ export function initDiag(): Module {
   // Reintentar `play()` con un gesto real: es la única forma de distinguir "la política de
   // autoplay lo bloquea" de "no dibuja pase lo que pase", y en un emulador no se puede probar.
   barra.append(
+    boton('MEDIR FPS', () => void medir()),
     boton('REINTENTAR PLAY', () => {
       const v = document.querySelector('video');
       void v?.play().catch((e: Error) => {
@@ -200,7 +290,27 @@ export function initDiag(): Module {
   caja.append(barra, cuerpo);
   document.body.appendChild(caja);
 
+  // Mientras se mide, el panel se queda en una línea y no se refresca: leer el canvas y taparlo
+  // cambiarían justo lo que se está midiendo.
+  let ocupado = false;
+  let solo = false; // la medición automática ya se lanzó
+  const medir = async (): Promise<void> => {
+    if (ocupado) return;
+    ocupado = true;
+    barra.style.display = 'none';
+    cuerpo.textContent = `MIDIENDO FPS… ${MEDIR_S + LIBRE_S} s. No toques la pantalla (al final el jaguar se oculta un momento).`;
+    await medirFps();
+    barra.style.display = 'flex';
+    ocupado = false;
+    pintar();
+  };
   const pintar = (): void => {
+    if (ocupado) return;
+    if (!solo && document.querySelector<HTMLElement>('[data-ascii]')?.dataset.glReveal === '1.000') {
+      solo = true;
+      void medir();
+      return;
+    }
     cuerpo.textContent = informe();
   };
   pintar();
