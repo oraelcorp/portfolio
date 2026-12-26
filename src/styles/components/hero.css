@@ -126,4 +126,78 @@
       width: 100%;
     }
   }
+
+  /* Móvil y tablet EN VERTICAL (exp-aktiv, Fase 4b; decisión de Javier, 2026-12-26): el jaguar baja
+     hasta quedar justo debajo de los botones y los clientes salen de la primera pantalla. En
+     pantallas bajas el texto tapaba la cabeza (15 % a 402x690). En horizontal no hay alto para
+     apilar texto y cabeza, así que ahí sigue el retrato detrás del texto. */
+  @media (width < 64rem) and (orientation: portrait) {
+    .hero {
+      /* Hueco entre los botones y la tinta MÁS ALTA de todo el loop. */
+      --hueco: 24px;
+      /* Degradado que funde el corte del cuerpo al final de la primera pantalla. */
+      --fundido: 48px;
+      /* Dónde empieza la tinta del vídeo, medido en `medir-retrato-movil.ts`: 0.43 del alto del
+         canvas. SI CAMBIAN EL VÍDEO, EL ZOOM O EL FOCO, HAY QUE RE-MEDIRLO. */
+      --tinta: 43svh;
+
+      /* El mínimo de la primera fila es el tope para pantallas altas: impide que el canvas suba por
+         encima del hero y asome su borde inferior, donde el vídeo corta al animal en recto. */
+      grid-template-rows:
+        minmax(calc(var(--tinta) - var(--hueco) - 6.125rem), auto)
+        1fr auto;
+      row-gap: 0; /* el de .container se sumaría al hueco */
+      min-height: 0;
+    }
+
+    /* Texto + retrato miden al menos la primera pantalla: los clientes empiezan justo debajo. */
+    .hero::before {
+      content: '';
+      grid-row: 1 / 3;
+      grid-column: 1 / -1;
+      height: calc(100svh - 6.125rem);
+      pointer-events: none;
+    }
+
+    .hero::after {
+      content: '';
+      position: absolute;
+      inset: calc(100svh - var(--fundido)) 0 0;
+      z-index: 1;
+      background: linear-gradient(
+        to bottom,
+        transparent 0,
+        color-mix(in srgb, var(--surface) 20%, transparent) calc(var(--fundido) * 0.25),
+        color-mix(in srgb, var(--surface) 55%, transparent) calc(var(--fundido) * 0.5),
+        color-mix(in srgb, var(--surface) 86%, transparent) calc(var(--fundido) * 0.75),
+        var(--surface) var(--fundido)
+      );
+      pointer-events: none;
+    }
+
+    .hero__text {
+      grid-row: 1;
+      align-self: start;
+    }
+
+    .hero__visual {
+      /* La fila 2 empieza donde acaban los botones: de ahí se mide el hueco. */
+      grid-row: 2 / 3;
+      inset: calc(var(--hueco) - var(--tinta)) 0 auto auto;
+      /* No más ancho que el clip (580x806): si no, el recorte sube la cabeza hasta los botones. */
+      width: min(100%, 71.9svh);
+      height: 100svh;
+    }
+
+    /* La foto de respaldo empieza más arriba que el vídeo (0.36 del alto, medido): el canvas baja
+       esa diferencia para que el lomo no quede detrás de los botones. */
+    .hero__visual:has([data-gl-fuente='foto']) {
+      --tinta: 36svh;
+    }
+
+    .hero__clients {
+      grid-row: 3;
+      padding-top: 1.5rem;
+    }
+  }
 }
