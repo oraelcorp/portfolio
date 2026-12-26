@@ -1837,6 +1837,7 @@ export class AsciiPortraitGL implements Module {
       this.sampleVideo();
       sampled = true;
       this.sampleSeq++;
+      this.muestreos++;
       // Con reduced-motion ese primer muestreo es el único que habrá: la textura de luma se
       // queda con él y el retrato ya está completo, así que aquí se congela el vídeo. Pausarlo
       // antes habría dejado la textura en negro en WebKit; pausarlo ahora no borra nada.
@@ -1875,9 +1876,8 @@ export class AsciiPortraitGL implements Module {
 
   /** Cuadros dibujados y muestreos del vídeo desde el arranque, para los cuadros por segundo de `?diag`. */
   cuadros = 0;
-  get muestreos(): number {
-    return this.sampleSeq;
-  }
+  /** Aparte de `sampleSeq`, que vuelve a 0 con cada cambio de tamaño y daba muestreos negativos. */
+  muestreos = 0;
 
   private sampleSeq = 0;
 

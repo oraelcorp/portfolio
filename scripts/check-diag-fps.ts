@@ -40,6 +40,7 @@ interface Lectura {
   video: string;
   fuente: string;
   propio: number;
+  muestreos: number;
   texto: string;
   errores: string[];
 }
@@ -88,6 +89,12 @@ async function leer(modo: 'normal' | 'mitad' | 'lento' | 'sinplay'): Promise<Lec
       };
     });
   }
+  if (modo === 'mitad') {
+    // Cambio de tamaño A MITAD de medición: en el iPhone de Javier dejó los muestreos en −2.8/s
+    await p.waitForFunction(() => document.body.innerText.includes('MIDIENDO'), null, { timeout: 30_000 });
+    await sleep(6000);
+    await p.setViewportSize({ width: 402, height: 640 });
+  }
   await p.waitForFunction(() => /RETRATO \d/.test(document.body.innerText), null, {
     timeout: 60_000,
     polling: 300,
@@ -117,6 +124,7 @@ async function leer(modo: 'normal' | 'mitad' | 'lento' | 'sinplay'): Promise<Lec
     video: /video ([\d.-]+)\/s/.exec(r.texto)?.[1] ?? '?',
     fuente: /fuente=(\S+)/.exec(r.texto)?.[1] ?? '?',
     propio: r.propio,
+    muestreos: n(/muestreos (-?[\d.]+)/),
     texto: r.texto,
     errores,
   };
@@ -124,7 +132,7 @@ async function leer(modo: 'normal' | 'mitad' | 'lento' | 'sinplay'): Promise<Lec
 
 try {
   const ver = (l: Lectura): string =>
-    `retrato ${l.retrato} · sin retrato ${l.libre} · lentos ${l.lentos} % · vídeo ${l.video}/s · contador propio ${l.propio.toFixed(1)} · ${l.fuente}`;
+    `retrato ${l.retrato} · sin retrato ${l.libre} · lentos ${l.lentos} % · vídeo ${l.video}/s · muestreos ${l.muestreos}/s · contador propio ${l.propio.toFixed(1)} · ${l.fuente}`;
   const cerca = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= b * tol;
   // Uno a uno los que miden cadencia real; una medición en paralelo robaría cuadros a la otra
   const normal = await leer('normal');
@@ -138,6 +146,11 @@ try {
     'teléfono a media cadencia: bajan los dos, no es culpa del retrato',
     cerca(mitad.retrato, normal.libre / 2, 0.15) && cerca(mitad.libre, normal.libre / 2, 0.15),
     ver(mitad),
+  );
+  check(
+    'los muestreos no se rompen con un cambio de tamaño a mitad',
+    [normal, mitad].every((l) => l.muestreos > 10 && l.muestreos < 32),
+    `${normal.muestreos}/s sin cambio · ${mitad.muestreos}/s con cambio`,
   );
   const [lento, sinplay] = [await leer('lento'), await leer('sinplay')];
   check(
