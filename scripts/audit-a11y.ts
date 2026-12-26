@@ -165,7 +165,11 @@ async function auditar(browser: Browser): Promise<void> {
 
   // --- 1. El primer Tab debe dar el enlace para saltar al contenido
   await page.keyboard.press('Tab');
-  await sleep(150);
+  // Lo que dure SU transición, no un tiempo fijo: con 150 ms se leía a veces a medio entrar.
+  await page.evaluate(async () => {
+    await Promise.all((document.activeElement?.getAnimations() ?? []).map((x) => x.finished));
+  });
+  await sleep(100);
   const primero = await focoActual(page);
   check(
     'el primer Tab enfoca el enlace de salto al contenido',

@@ -3,7 +3,7 @@
 //
 // Geometría (en paralelo): el texto y el retrato bajan 0.35 × scroll, la sección siguiente sube a
 // velocidad normal, los clientes llegan a verse ENTEROS en algún momento, igual en WebGL y en `?2d`,
-// y apagado con reduced-motion, con `?parallax=0` y (de momento) en móvil sin `?parallax=1`.
+// y apagado con reduced-motion, con `?parallax=0`.
 // Fluidez (en serie): móvil 402x690 a dpr 3 con la CPU ×4 más lenta, subiendo y bajando por el hero,
 // alternando con y sin parallax; y el botón FPS CON SCROLL de `?diag`, que es lo que lee Javier.
 import { chromium, type Browser, type Page } from 'playwright';
@@ -33,12 +33,13 @@ const CASOS: Caso[] = [
   { w: 1024, h: 768, q: '', activo: true },
   { w: 1280, h: 600, q: '', activo: true },
   { w: 1440, h: 900, q: '?2d', activo: true },
-  { w: 844, h: 390, q: '?parallax=1', activo: true },
-  { w: 844, h: 390, q: '', activo: false },
-  { w: 402, h: 690, q: '?parallax=1', activo: true },
-  { w: 390, h: 844, q: '?parallax=1', activo: true },
-  { w: 320, h: 640, q: '?parallax=1', activo: true },
-  { w: 402, h: 690, q: '', activo: false },
+  { w: 844, h: 390, q: '', activo: true },
+  { w: 768, h: 1024, q: '', activo: true },
+  { w: 402, h: 690, q: '', activo: true },
+  { w: 390, h: 844, q: '', activo: true },
+  { w: 320, h: 640, q: '', activo: true },
+  { w: 402, h: 690, q: '?parallax=0', activo: false },
+  { w: 402, h: 690, q: '', activo: false, reducido: true },
   { w: 1440, h: 900, q: '?parallax=0', activo: false },
   { w: 1440, h: 900, q: '', activo: false, reducido: true },
 ];
@@ -158,11 +159,7 @@ async function fluidez(browser: Browser): Promise<string[]> {
   const L = ['\n== CUADROS POR SEGUNDO · 402x690 dpr 3 · CPU ×4 más lenta · subiendo y bajando =='];
   const paginas: Array<{ con: boolean; page: Page }> = [];
   for (const con of [false, true]) {
-    const { page } = await abrir(
-      browser,
-      { w: 402, h: 690, q: con ? '?parallax=1' : '?parallax=0', activo: con },
-      3,
-    );
+    const { page } = await abrir(browser, { w: 402, h: 690, q: con ? '' : '?parallax=0', activo: con }, 3);
     await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: 4 });
     paginas.push({ con, page });
   }
@@ -193,7 +190,7 @@ async function fluidez(browser: Browser): Promise<string[]> {
 
 /** El botón que pulsará Javier en su iPhone. */
 async function panel(browser: Browser): Promise<string[]> {
-  const { page, errores } = await abrir(browser, { w: 402, h: 690, q: '?diag&parallax=1', activo: true });
+  const { page, errores } = await abrir(browser, { w: 402, h: 690, q: '?diag', activo: true });
   const espera = (re: string): Promise<unknown> =>
     page.waitForFunction((r) => new RegExp(r).test(document.body.innerText), re, {
       timeout: 40_000,

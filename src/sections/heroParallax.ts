@@ -14,11 +14,11 @@ const SIN_REDUCIR = '(prefers-reduced-motion: no-preference)';
 /** La misma consulta del bloque vertical de `hero.css`. */
 const VERTICAL = '(width < 64rem) and (orientation: portrait)';
 
-/** `?parallax=0` lo apaga · `?parallax=1` lo enciende también en móvil. */
+/** `?parallax=0` lo apaga, para comparar. */
 export function initHeroParallax(): Module {
   const hero = document.querySelector<HTMLElement>('[data-section="hero"]');
-  const mando = new URLSearchParams(window.location.search).get('parallax');
-  if (!hero || mando === '0') return { destroy() {} };
+  const apagado = new URLSearchParams(window.location.search).get('parallax') === '0';
+  if (!hero || apagado) return { destroy() {} };
 
   const mover = (selector: string): void => {
     gsap.fromTo(
@@ -40,14 +40,11 @@ export function initHeroParallax(): Module {
 
   const mm = gsap.matchMedia();
   mm.add(`${SIN_REDUCIR} and (width >= 64rem)`, () => mover('[data-hero-inner]'));
-
-  // Móvil: PENDIENTE del visto bueno de Javier (se suma al retrato animado y cambia qué se mueve).
-  // Hasta entonces, solo con `?parallax=1`.
-  if (mando !== '1') return { destroy: () => mm.revert() };
   mm.add(`${SIN_REDUCIR} and (width < 64rem) and (orientation: landscape)`, () => mover('[data-hero-inner]'));
   // En vertical los clientes van DEBAJO de la primera pantalla: moviendo todo el hero, la sección
   // siguiente los taparía antes de que llegaran a verse. Se mueven solo el texto y el retrato; el
   // fundido, el rótulo ASCII y los clientes suben a velocidad normal y les pasan por encima.
+  // Decisión de Javier, 2026-12-26.
   mm.add(`${SIN_REDUCIR} and ${VERTICAL}`, () => mover('[data-hero-text], [data-hero-visual]'));
 
   return { destroy: () => mm.revert() };
