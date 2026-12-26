@@ -224,5 +224,14 @@
       grid-row: 3;
       padding-top: 1.5rem;
     }
+
+    /* El canvas sigue por debajo de la primera pantalla, tapado por el fondo liso: esta capa
+       transparente recoge los toques ahí, para que no activen el color sobre un jaguar que no se ve. */
+    .hero__clients::before {
+      content: '';
+      position: absolute;
+      inset: 100svh 0 0;
+      z-index: -1;
+    }
   }
 }

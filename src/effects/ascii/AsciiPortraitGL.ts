@@ -34,7 +34,7 @@ import {
   RAMPA,
   type PaletteMode,
 } from './palette.ts';
-import type { Module } from '../../core/utils.ts';
+import { DEDO_PX, DEDO_TINTA, isTouch, type Module } from '../../core/utils.ts';
 
 export interface AsciiGLOptions {
   src: string;
@@ -917,6 +917,8 @@ export class AsciiPortraitGL implements Module {
   private lastSample = 0;
   private revealR = 1e6;
   private pendingReveal: number | null = null;
+  /** La onda de entrada ya terminó. Hasta entonces, en táctil, ningún toque cambia el modo. */
+  revelado = false;
   /**
    * Tamaño intrínseco de la fuente, anotado cuando carga y ANTES de insertar el vídeo en el
    * DOM. Medido en `diag-ocultar-video.ts`: con el elemento dentro del DOM, WebKit devuelve en
@@ -1187,7 +1189,7 @@ export class AsciiPortraitGL implements Module {
     if (this.opts.interactive) {
       if (this.opts.hover) this.engancharHover();
       else this.canvas.addEventListener('pointermove', this.avisarHoverBloqueado);
-      this.canvas.addEventListener('click', this.onClick);
+      this.canvas.addEventListener('click', this.onTap);
       this.canvas.style.cursor = 'pointer';
     }
     this.canvas.dataset.glMode = 'ascii';
@@ -1931,6 +1933,41 @@ export class AsciiPortraitGL implements Module {
   };
 
   /**
+   * Fracción de celdas con tinta bajo el dedo. Lee de la GPU el campo de luminancia ya calculado
+   * (lo mismo que decide qué se dibuja), solo la caja del dedo y solo al tocar.
+   */
+  tintaBajo(clientX: number, clientY: number): number {
+    const r = this.canvas.getBoundingClientRect();
+    const px = r.width / this.cols;
+    const py = r.height / this.rows;
+    const x0 = Math.max(0, Math.floor((clientX - r.left - DEDO_PX) / px));
+    const y0 = Math.max(0, Math.floor((clientY - r.top - DEDO_PX) / py));
+    const w = Math.min(this.cols, Math.ceil((clientX - r.left + DEDO_PX) / px)) - x0;
+    const h = Math.min(this.rows, Math.ceil((clientY - r.top + DEDO_PX) / py)) - y0;
+    if (w <= 0 || h <= 0) return 0;
+
+    const gl = this.gl;
+    const luma = new Uint8Array(w * h * 4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
+    gl.readPixels(x0, y0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, luma);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    let tinta = 0;
+    for (let i = 3; i < luma.length; i += 4) if ((luma[i] ?? 0) >= EMPTY * 255) tinta++;
+    return tinta / (w * h);
+  }
+
+  /**
+   * Toque o clic del usuario. En táctil solo cuenta con el retrato ya entero y sobre el jaguar: el
+   * canvas ocupa media pantalla y es negro mientras carga, así que un toque cualquiera lo dejaba en
+   * color antes de verse (medido con el iPhone de Javier, exp-aktiv, Fase 4b). Con ratón, igual que
+   * siempre.
+   */
+  private readonly onTap = (e: PointerEvent): void => {
+    if (isTouch() && (!this.revelado || this.tintaBajo(e.clientX, e.clientY) < DEDO_TINTA)) return;
+    this.onClick(e);
+  };
+
+  /**
    * Clic: dispara la ONDA DE COLOR desde el punto tocado. Decisión de Javier — en vez del
    * crossfade uniforme de opacidad del 2D, la transición se propaga con el mismo mecanismo de
    * distancia-al-origen que la onda de entrada del hero (§6.3 punto 9).
@@ -2037,6 +2074,7 @@ export class AsciiPortraitGL implements Module {
       // puede saber si el retrato ya está completo y acaba midiendo a mitad de la onda.
       this.canvas.dataset.glReveal = Math.min(1, p).toFixed(3);
       if (p < 1) requestAnimationFrame(step);
+      else this.revelado = true;
     };
     step();
   }
@@ -2078,7 +2116,7 @@ export class AsciiPortraitGL implements Module {
     this.canvas.removeEventListener('pointermove', this.onPointerMove);
     this.canvas.removeEventListener('pointermove', this.avisarHoverBloqueado);
     this.canvas.removeEventListener('pointerleave', this.onPointerLeave);
-    this.canvas.removeEventListener('click', this.onClick);
+    this.canvas.removeEventListener('click', this.onTap);
     // `clipEl` y no la fuente activa: con la foto de respaldo puesta, el vídeo sigue en el DOM.
     if (this.clipEl) {
       const v = this.clipEl;

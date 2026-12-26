@@ -30,11 +30,16 @@ function forzarCanvas2D(): boolean {
  */
 function conectarToggle(
   toggle: HTMLButtonElement | null,
-  portrait: { toggleMode: () => void },
+  portrait: { toggleMode: () => void; readonly revelado: boolean },
   modules: Module[],
 ): (mode: 'ascii' | 'color') => void {
   if (toggle) {
-    const onClick = (): void => portrait.toggleMode();
+    const onClick = (): void => {
+      // En táctil el botón está a la vista desde el principio: no cuenta hasta que el jaguar termina
+      // de aparecer, o el retrato saldría ya en color (exp-aktiv, Fase 4b).
+      if (isTouch() && !portrait.revelado) return;
+      portrait.toggleMode();
+    };
     toggle.addEventListener('click', onClick);
     modules.push({
       destroy() {

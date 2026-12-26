@@ -14,8 +14,16 @@
 //   modo color → composición de dos canvas ya pintados (fallback previsto en §6.3 punto 11)
 
 import { gsap, ScrollTrigger } from '../../core/gsap.ts';
-import { clamp, isTouch, lerp, prefersReducedMotion, type Module } from '../../core/utils.ts';
-import { charForLuma, denseChar } from './charRamp.ts';
+import {
+  clamp,
+  DEDO_PX,
+  DEDO_TINTA,
+  isTouch,
+  lerp,
+  prefersReducedMotion,
+  type Module,
+} from '../../core/utils.ts';
+import { EMPTY, charForLuma, denseChar } from './charRamp.ts';
 import { colorDe, detectarRegiones, ACENTO_HOCICO, type PaletteMode } from './palette.ts';
 
 export interface AsciiOptions {
@@ -161,6 +169,8 @@ export class AsciiPortrait implements Module {
   // Estado. La entrada es una onda radial desde la cabeza (§6.3 punto 9), no un barrido:
   // se dibuja lo que queda dentro de `revealRadius` y la cresta se aclara al pasar.
   private revealRadius = 0;
+  /** La onda de entrada ya terminó. Hasta entonces, en táctil, ningún toque cambia el modo. */
+  revelado = false;
   private drawnRadius = 0;
   private colorMix = 0;
   /** 1 en las celdas del interior del hocico, para el acento rojo. */
@@ -337,7 +347,10 @@ export class AsciiPortrait implements Module {
    * imagen: si no, el reveal ocurriría tapado por el overlay y nadie lo vería.
    */
   reveal(): void {
-    if (this.reduced || !this.opts.interactive) return;
+    if (this.reduced || !this.opts.interactive) {
+      this.revelado = true;
+      return;
+    }
 
     if (!this.ready) {
       this.revealRequested = true;
@@ -357,6 +370,9 @@ export class AsciiPortrait implements Module {
         duration: this.opts.revealDuration,
         ease: this.opts.revealEase,
         overwrite: true,
+        onComplete: () => {
+          this.revelado = true;
+        },
       },
     );
   }
@@ -1038,7 +1054,29 @@ export class AsciiPortrait implements Module {
     this.hasPointer = false;
   };
 
-  private readonly onClick = (): void => this.toggleMode();
+  /** En táctil, solo con el retrato entero y sobre el jaguar; ver `onTap` en AsciiPortraitGL. */
+  private readonly onClick = (e: MouseEvent): void => {
+    if (isTouch() && (!this.revelado || this.tintaBajo(e.clientX, e.clientY) < DEDO_TINTA)) return;
+    this.toggleMode();
+  };
+
+  /** Fracción de celdas con tinta bajo el dedo. */
+  private tintaBajo(clientX: number, clientY: number): number {
+    const r = this.canvas.getBoundingClientRect();
+    const px = r.width / this.cols;
+    const py = r.height / this.rows;
+    const x1 = Math.min(this.cols, Math.ceil((clientX - r.left + DEDO_PX) / px));
+    const y1 = Math.min(this.rows, Math.ceil((clientY - r.top + DEDO_PX) / py));
+    let total = 0;
+    let tinta = 0;
+    for (let y = Math.max(0, Math.floor((clientY - r.top - DEDO_PX) / py)); y < y1; y++) {
+      for (let x = Math.max(0, Math.floor((clientX - r.left - DEDO_PX) / px)); x < x1; x++) {
+        total++;
+        if ((this.luma[y * this.cols + x] ?? 0) >= EMPTY) tinta++;
+      }
+    }
+    return total === 0 ? 0 : tinta / total;
+  }
 
   /**
    * §6.3 punto 11: alterna ascii ↔ color real.
