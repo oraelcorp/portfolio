@@ -120,8 +120,9 @@ function hero(): string {
   const clients = site.clients.items.map((c) => `<span class="t-mono">${esc(c)}</span>`).join('');
 
   return `
-  <section class="section hero container" data-section="hero" data-theme="dark" id="top">
-    <div class="hero__text">
+  <section class="section hero" data-section="hero" data-theme="dark" id="top">
+    <div class="hero__inner container" data-hero-inner>
+    <div class="hero__text" data-hero-text>
       <h1 class="hero__title t-display" data-hero-title>${title}</h1>
       <p class="hero__sub t-body-lg" data-hero-sub>${esc(site.hero.subtitle)}</p>
       <div class="hero__actions" data-hero-actions>
@@ -139,6 +140,7 @@ function hero(): string {
     <div class="hero__clients" data-hero-clients>
       ${clients}
       <span class="t-mono">${esc(site.clients.label)}</span>
+    </div>
     </div>
   </section>`;
 }

@@ -288,13 +288,13 @@ try {
     } else if (ancho >= 1024)
       variantes.push({
         id: 'clientes-abajo',
-        css: `.hero{grid-template-rows:1fr auto;align-content:stretch;padding-bottom:${abajoRef.toFixed(0)}px}.hero__text{align-self:center}.hero__clients{margin-top:0;align-self:end}`,
+        css: `.hero__inner{grid-template-rows:1fr auto;align-content:stretch;padding-bottom:${abajoRef.toFixed(0)}px}.hero__text{align-self:center}.hero__clients{margin-top:0;align-self:end}`,
       });
     else {
       const pt = nuestro.padTop - ((nuestro.cajas.h1?.top ?? 0) - (ref.cajas.h1?.top ?? 0));
       variantes.push({
         id: 'movil-como-ref',
-        css: `.hero{grid-template-rows:auto 1fr;align-content:stretch;padding-top:${pt.toFixed(0)}px;padding-bottom:${abajoRef.toFixed(0)}px}.hero__visual{position:absolute;inset:0;width:100%;height:auto;margin-top:0}.hero__clients{margin-top:0;align-self:end}`,
+        css: `.hero__inner{grid-template-rows:auto 1fr;align-content:stretch;padding-top:${pt.toFixed(0)}px;padding-bottom:${abajoRef.toFixed(0)}px}.hero__visual{position:absolute;inset:0;width:100%;height:auto;margin-top:0}.hero__clients{margin-top:0;align-self:end}`,
       });
     }
     const medidasVar: Record<string, Medida> = {};

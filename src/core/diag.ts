@@ -65,13 +65,31 @@ function intervalos(s: number, porCuadro: () => void = () => {}): Promise<number
  * Cuadros por segundo del retrato, y los que da el teléfono SIN él. Hacen falta los dos: con bajo
  * consumo iOS limita la página a 30, y sin la referencia ese tope parecería culpa del retrato.
  */
-async function medirFps(): Promise<void> {
+async function medirFps(conScroll = false): Promise<void> {
   const m = elMotor();
   const canvas = document.querySelector<HTMLCanvasElement>('[data-ascii]');
   if (!m || !canvas) {
     fps = ['FPS       no hay motor WebGL que medir'];
     return;
   }
+  // Con scroll: la página sube y baja sola por el hero, un viaje cada 4 s, y así entra el parallax
+  // en la cuenta. La parte sin retrato se mide con el mismo vaivén.
+  const hero = document.querySelector<HTMLElement>('[data-section="hero"]');
+  const y0 = window.scrollY;
+  const inicio = performance.now();
+  let maxY = 0;
+  const vaiven = (): void => {
+    if (!conScroll || !hero) return;
+    const fase = ((performance.now() - inicio) / 4000) % 1;
+    window.scrollTo(0, (fase < 0.5 ? fase : 1 - fase) * 2 * 0.85 * hero.offsetHeight);
+    const caja = hero.querySelector<HTMLElement>('[data-hero-visual]');
+    // Lo que se ha movido el retrato respecto a su sección: 0 = sin parallax
+    if (caja) maxY = Math.max(maxY, caja.getBoundingClientRect().top - hero.getBoundingClientRect().top - y1);
+  };
+  const visual = hero?.querySelector<HTMLElement>('[data-hero-visual]');
+  if (conScroll) window.scrollTo(0, 0);
+  if (conScroll) await intervalos(0.5);
+  const y1 = visual && hero ? visual.getBoundingClientRect().top - hero.getBoundingClientRect().top : 0;
   const cuadros0 = m.cuadros ?? 0;
   const muestreos0 = m.muestreos ?? 0;
   const ms: number[] = [];
@@ -86,7 +104,10 @@ async function medirFps(): Promise<void> {
   };
   clip?.requestVideoFrameCallback(alCuadro);
 
-  const d = await intervalos(MEDIR_S, () => ms.push(m.lastFrameMs ?? 0));
+  const d = await intervalos(MEDIR_S, () => {
+    ms.push(m.lastFrameMs ?? 0);
+    vaiven();
+  });
   midiendo = false;
   const s = d.reduce((a, b) => a + b, 0) / 1000;
   const retrato = ((m.cuadros ?? 0) - cuadros0) / s;
@@ -95,8 +116,9 @@ async function medirFps(): Promise<void> {
 
   // Sin caja, el motor para su bucle (y lo reanuda al volver): lo que queda es el resto de la página
   canvas.style.display = 'none';
-  const libre = await intervalos(LIBRE_S);
+  const libre = await intervalos(LIBRE_S, vaiven);
   canvas.style.display = '';
+  if (conScroll) window.scrollTo(0, y0);
 
   const orden = (v: number[]): number[] => [...v].sort((a, b) => a - b);
   const pct = (v: number[], p: number): number => orden(v)[Math.floor(p * (v.length - 1))] ?? 0;
@@ -109,6 +131,8 @@ async function medirFps(): Promise<void> {
     `          lentos ${((100 * lentos) / d.length).toFixed(1)} % · peor cuadro ${peor.toFixed(0)} ms · dibujo p90 ${pct(ms, 0.9).toFixed(1)} ms`,
     `          fuente=${fuente} · video ${clip ? (delVideo / s).toFixed(1) : '-'}/s · muestreos ${muestreos.toFixed(1)}/s · ${s.toFixed(0)} s · ${new Date().toLocaleTimeString()}`,
   ];
+  if (conScroll)
+    fps.push(`          CON SCROLL · parallax ${maxY > 1 ? `activo (${maxY.toFixed(0)} px)` : 'APAGADO'}`);
   if (peor > 1000)
     fps.push('          OJO: la página se quedó parada a mitad (¿otra app?). Repite con MEDIR FPS.');
 }
@@ -275,6 +299,7 @@ export function initDiag(): Module {
   // autoplay lo bloquea" de "no dibuja pase lo que pase", y en un emulador no se puede probar.
   barra.append(
     boton('MEDIR FPS', () => void medir()),
+    boton('FPS CON SCROLL', () => void medir(true)),
     boton('REINTENTAR PLAY', () => {
       const v = document.querySelector('video');
       void v?.play().catch((e: Error) => {
@@ -294,12 +319,12 @@ export function initDiag(): Module {
   // cambiarían justo lo que se está midiendo.
   let ocupado = false;
   let solo = false; // la medición automática ya se lanzó
-  const medir = async (): Promise<void> => {
+  const medir = async (conScroll = false): Promise<void> => {
     if (ocupado) return;
     ocupado = true;
     barra.style.display = 'none';
     cuerpo.textContent = `MIDIENDO FPS… ${MEDIR_S + LIBRE_S} s. No toques la pantalla (al final el jaguar se oculta un momento).`;
-    await medirFps();
+    await medirFps(conScroll);
     barra.style.display = 'flex';
     ocupado = false;
     pintar();

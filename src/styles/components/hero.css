@@ -3,14 +3,23 @@
 @layer components {
   /* Escritorio (Fase 4 exp-aktiv, P4): la referencia CLAVA los clientes a 32 px del borde inferior
      y centra el texto en lo que queda (medido en `medir-hero-cajas.ts` a 1440 y 1024). */
+  /* La sección recorta; el contenido va en .hero__inner, que es lo que mueve el parallax (exp-aktiv,
+     Fase 5). El tope de ancho es el que tenía cuando ella misma era el .container. */
   .hero {
+    position: relative;
+    max-width: 120rem;
+    margin-inline: auto;
+    padding-block: 0;
+    overflow: hidden;
+  }
+
+  .hero__inner {
     position: relative;
     display: grid;
     grid-template-rows: 1fr auto;
     align-content: stretch;
     min-height: 100svh;
     padding-block: calc(var(--nav-h) + 2rem) 2rem;
-    overflow: hidden;
   }
 
   .hero__text {
@@ -118,7 +127,7 @@
      anterior (texto arriba y retrato debajo a 60svh), que dejaba los clientes bajo el pliegue.
      El relleno superior deja el H1 a ~21 px bajo el MENU, como el suyo (medido; ver Bitácora). */
   @media (width < 64rem) {
-    .hero {
+    .hero__inner {
       grid-template-rows: auto 1fr;
       padding-block: 6.125rem 1rem;
     }
@@ -143,7 +152,7 @@
      pantallas bajas el texto tapaba la cabeza (15 % a 402x690). En horizontal no hay alto para
      apilar texto y cabeza, así que ahí sigue el retrato detrás del texto. */
   @media (width < 64rem) and (orientation: portrait) {
-    .hero {
+    .hero__inner {
       /* Hueco entre los botones y la tinta MÁS ALTA de todo el loop. */
       --hueco: 24px;
       /* Degradado que funde el corte del cuerpo al final de la primera pantalla. */
@@ -160,7 +169,7 @@
     }
 
     /* Texto + retrato miden al menos la primera pantalla: los clientes empiezan justo debajo. */
-    .hero::before {
+    .hero__inner::before {
       content: '';
       grid-row: 1 / 3;
       grid-column: 1 / -1;
@@ -168,7 +177,7 @@
       pointer-events: none;
     }
 
-    .hero::after {
+    .hero__inner::after {
       content: '';
       position: absolute;
       inset: calc(100svh - var(--fundido)) 0 0;

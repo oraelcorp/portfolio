@@ -13,7 +13,7 @@
 //   puntero  → el rectángulo que cubre la posición anterior y la nueva
 //   modo color → composición de dos canvas ya pintados (fallback previsto en §6.3 punto 11)
 
-import { gsap, ScrollTrigger } from '../../core/gsap.ts';
+import { gsap } from '../../core/gsap.ts';
 import {
   clamp,
   DEDO_PX,
@@ -219,7 +219,6 @@ export class AsciiPortrait implements Module {
   private fg: [number, number, number];
 
   private observer: IntersectionObserver | null = null;
-  private triggers: ScrollTrigger[] = [];
   private readonly onTick = (): void => this.frame();
 
   constructor(canvas: HTMLCanvasElement, options: AsciiOptions) {
@@ -1009,20 +1008,7 @@ export class AsciiPortrait implements Module {
     );
     this.observer.observe(this.canvas);
 
-    // Parallax del canvas dentro del hero (§6.3 punto 9)
-    if (!this.reduced && this.opts.interactive) {
-      const host = this.canvas.closest<HTMLElement>('[data-hero-visual]') ?? this.canvas;
-      this.triggers.push(
-        ScrollTrigger.create({
-          trigger: host,
-          start: 'top top',
-          end: 'bottom top',
-          scrub: true,
-          animation: gsap.to(this.canvas, { yPercent: 15, ease: 'none' }),
-        }),
-      );
-    }
-
+    // Sin parallax propio: lo mueve `heroParallax.ts` con todo el hero, igual que al motor WebGL.
     this.toggleLoop();
   }
 
@@ -1283,8 +1269,6 @@ export class AsciiPortrait implements Module {
 
     this.observer?.disconnect();
     this.observer = null;
-    for (const t of this.triggers) t.kill();
-    this.triggers = [];
     this.fadeFrom = null;
     this.fadeTo = null;
   }

@@ -12,6 +12,7 @@ import { initMarquee } from './components/Marquee.ts';
 import { initCounters } from './components/Counter.ts';
 import { initAscii } from './sections/hero.ts';
 import { initHeroIntro } from './sections/heroIntro.ts';
+import { initHeroParallax } from './sections/heroParallax.ts';
 import { initReveals } from './sections/reveals.ts';
 import { initProcess } from './sections/process.ts';
 import { initWork } from './sections/work.ts';
@@ -70,6 +71,7 @@ function boot(): void {
     // referencia (exp-aktiv, Fase 3): antes entraba mientras se iba y el overlay, del color de la
     // barra, tapaba el arranque del barrido.
     initHeroIntro(preloader.done),
+    initHeroParallax(),
     initReveals(),
     initMarquee(),
     initCounters(),
