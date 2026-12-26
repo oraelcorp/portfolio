@@ -1353,8 +1353,7 @@ export class AsciiPortraitGL implements Module {
     this.canvas.dataset.glFuente = 'foto';
     // La ganancia de exposición se calibró para el vídeo; la foto va tal cual (como en `?glphoto`).
     this.gain = 1;
-    this.setFrame(this.opts.fallbackFrame);
-    this.sampleSeq = 0; // la foto es estática: el bucle la muestrea una vez
+    this.setFrame(this.opts.fallbackFrame); // con foto, también fuerza su único muestreo
   }
 
   /** Vuelve al vídeo en cuanto da fotogramas, restaurando su encuadre. */
@@ -2056,6 +2055,10 @@ export class AsciiPortraitGL implements Module {
     if (partial.focus !== undefined) this.opts.focus = partial.focus;
     this.canvas.dataset.glZoom = this.opts.zoom.toFixed(2);
     this.lastSample = 0; // fuerza un re-muestreo en el próximo frame
+    // Una fuente fija solo se muestrea con la secuencia a 0: sin esto el encuadre nuevo no se veía
+    // (exp-aktiv, Fase 4b). Con vídeo no se toca: con reduced-motion está pausado y WebKit subiría
+    // la textura en negro.
+    if (!this.isVideo) this.sampleSeq = 0;
   }
 
   /** Cambia paleta y mezcla en caliente. El crossfade animado llega en 2.3. */
