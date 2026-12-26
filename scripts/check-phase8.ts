@@ -365,11 +365,26 @@ async function main(): Promise<void> {
       `p90 ${paint.p90.toFixed(2)} ms sobre ${paint.n} muestras`,
     );
 
+    // El pie se monta al acercarse (2026-12-26), para no bajar su foto en cada visita.
+    const y0 = await page.evaluate(() => {
+      const y = window.scrollY;
+      document.querySelector('[data-ascii-footer]')?.scrollIntoView();
+      return y;
+    });
+    await page
+      .waitForFunction(
+        () => document.querySelector<HTMLElement>('[data-ascii-footer]')?.dataset.glReady === '1',
+        null,
+        { timeout: 15_000 },
+      )
+      .catch(() => {}); // si no llega, lo dice el check de abajo
     const footer = await page.evaluate(() => {
       const c = document.querySelector<HTMLCanvasElement>('[data-ascii-footer]');
       return { w: c?.width ?? 0, h: c?.height ?? 0, listo: c?.dataset.glReady === '1' };
     });
     check('el jaguar del footer se instancia', footer.w > 0 && footer.listo, JSON.stringify(footer));
+    await page.evaluate((y) => window.scrollTo(0, y), y0);
+    await sleep(800);
     check('sin errores de consola', errores.length === 0, errores.join(' | '));
     const vivo = await variacion(page);
     await page.close();

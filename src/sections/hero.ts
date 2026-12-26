@@ -52,6 +52,24 @@ function conectarToggle(
   };
 }
 
+/**
+ * Monta el retrato del pie cuando está a menos de una pantalla de verse. Es lo único que usa
+ * `portrait.png` en una visita normal, y así solo la baja quien llega hasta abajo (exp-aktiv,
+ * Fase 4b). Oculto (`display: none` por debajo de 64rem) nunca intersecta, así que no se monta.
+ */
+function alAcercarse(el: HTMLElement, montar: () => Module, modules: Module[]): void {
+  const io = new IntersectionObserver(
+    (entradas) => {
+      if (!entradas.some((e) => e.isIntersecting)) return;
+      io.disconnect();
+      modules.push(montar());
+    },
+    { rootMargin: '100% 0px' },
+  );
+  io.observe(el);
+  modules.push({ destroy: () => io.disconnect() });
+}
+
 /** Camino de respaldo: Canvas 2D con la foto. Se importa solo si hace falta. */
 async function montarCanvas2D(
   heroCanvas: HTMLCanvasElement | null,
@@ -209,15 +227,18 @@ export function initAscii(ready: Promise<void>): Module {
     if (footerCanvas) {
       // El footer va con la FOTO, no con el vídeo: es decorativo, no merece 1.3 MB ni una
       // pasada de muestreo por frame. `interactive: false` le quita puntero, clic y sangría.
-      modules.push(
-        new AsciiPortraitGL(footerCanvas, {
-          src: SRC,
-          interactive: false,
-          cellW: 7,
-          cellH: 10,
-          zoom: 1,
-          focus: { x: 0.5, y: 0.5 },
-        }),
+      alAcercarse(
+        footerCanvas,
+        () =>
+          new AsciiPortraitGL(footerCanvas, {
+            src: SRC,
+            interactive: false,
+            cellW: 7,
+            cellH: 10,
+            zoom: 1,
+            focus: { x: 0.5, y: 0.5 },
+          }),
+        modules,
       );
     }
   } catch (e) {

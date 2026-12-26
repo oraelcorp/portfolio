@@ -89,9 +89,8 @@ try {
   page.on('console', (m) => {
     if (/GL_INVALID|WebGL/i.test(m.text())) erroresGL.push(m.text().slice(0, 120));
   });
-  // Se cuentan ASIGNACIONES de `src`, no peticiones de red: el preloader ya precarga la misma
-  // foto (src/core/preloader.ts), así que la del pie sale de la caché y no deja petición propia.
-  // La del preloader es siempre la primera; cualquier otra es del pie (el hero va con vídeo).
+  // Se cuentan ASIGNACIONES de `src` de la foto. Desde el 2026-12-26 el preloader ya no la
+  // precarga, así que con el hero en vídeo cualquier asignación es del pie.
   await page.addInitScript(() => {
     const d = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
     if (!d?.set || !d.get) return;
@@ -107,7 +106,7 @@ try {
     });
   });
   const fotoDelPie = (): Promise<number> =>
-    page.evaluate(() => Math.max(0, (window as unknown as { __fotoSrc: number }).__fotoSrc - 1));
+    page.evaluate(() => (window as unknown as { __fotoSrc: number }).__fotoSrc);
 
   console.log('== EL MOTOR VIGILA EL TAMAÑO DE SU CANVAS ==');
   await page.goto(preview.url, { waitUntil: 'load', timeout: 60_000 });
@@ -132,24 +131,27 @@ try {
   );
   const f1 = await fotoDelPie();
   check(
-    'el pie oculto NO pide su foto',
+    'nadie pide portrait.png con el hero en vídeo y el pie oculto',
     f1 === 0 && h1.fuente === 'video',
-    `${f1} asignación(es) de src aparte de la del preloader · fuente del hero ${h1.fuente ?? '-'}`,
+    `${f1} asignación(es) de src · fuente del hero ${h1.fuente ?? '-'}`,
   );
   check('sin errores de WebGL en consola', erroresGL.length === 0, erroresGL.join(' | ') || 'ninguno');
 
   console.log('\n-- 2. 1280x800 (el pie pasa a verse)');
   await page.setViewportSize({ width: 1280, height: 800 });
+  await sleep(600);
+  const f2a = await fotoDelPie();
+  check('arriba del todo aún no pide su foto', f2a === 0, `${f2a} asignación(es) de src`);
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
   await page.waitForFunction((s) => document.querySelector<HTMLElement>(s)?.dataset.glReady === '1', PIE, {
     timeout: 15_000,
   });
-  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
   await sleep(1500);
   const p2 = await lienzo(page, PIE);
   const h2 = await lienzo(page, HERO);
-  check('el pie arranca al hacerse visible', p2.ready === '1', `rejilla ${p2.grid} · búfer ${p2.buffer}`);
+  check('el pie arranca al acercarse', p2.ready === '1', `rejilla ${p2.grid} · búfer ${p2.buffer}`);
   const f2 = await fotoDelPie();
-  check('y pide su foto entonces', f2 === 1, `${f2} asignación(es) de src aparte de la del preloader`);
+  check('y pide su foto entonces', f2 === 1, `${f2} asignación(es) de src`);
   check('y dibuja', p2.tinta > 200, `tinta ${p2.tinta}`);
   check('el hero cambia de rejilla con el tamaño', h2.grid !== h1.grid, `${h1.grid} → ${h2.grid}`);
 

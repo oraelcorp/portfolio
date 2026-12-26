@@ -26,18 +26,14 @@ const SCRAMBLE_CHARS = '#%@8&0OZXYUJCLQ+-~:;/\\|1379ABDEF';
 /** Lo que dura la secuencia completa: el overlay no se va antes de terminarla. */
 const SEQUENCE = STAGGER * 3 + TUMBLE;
 
-/** Espera a que las fuentes y la imagen del retrato estén listas (sin bloquear si fallan). */
+/**
+ * Espera a las fuentes (sin bloquear si fallan). Hasta el 2026-12-26 también precargaba
+ * `portrait.png`, herencia del Canvas 2D: con el vídeo como fuente, cada visita bajaba una foto que
+ * casi nunca se usa. Ahora la pide quien la necesita (respaldo, `?2d`, `?glphoto` o el pie), y los
+ * dos motores ya esperan a su fuente antes de lanzar la onda.
+ */
 async function assetsReady(): Promise<void> {
-  const fonts = document.fonts.ready.catch(() => undefined);
-
-  const portrait = new Promise<void>((resolve) => {
-    const img = new Image();
-    img.onload = () => resolve();
-    img.onerror = () => resolve(); // aún no existe el asset: no bloquear (§7)
-    img.src = '/img/portrait/portrait.png';
-  });
-
-  await Promise.all([fonts, portrait]);
+  await document.fonts.ready.catch(() => undefined);
 }
 
 export interface Preloader extends Module {
