@@ -1,238 +1,262 @@
-// scripts/medir-retrato-movil.ts — ¿cuánto retrato queda debajo del texto en móvil? Experimento
-// exp-aktiv, Fase 4b (2026-12-24). Uso: npm run verify -- medir-retrato-movil
+// scripts/medir-retrato-movil.ts — ¿se ve la cabeza del jaguar en móvil, y chocan los controles?
+// Experimento exp-aktiv, Fase 4b. Uso: npm run verify -- medir-retrato-movil
 //
-// Mide las variantes del probador TEMPORAL `?m=` (index.html) a 390x844, 320x640 y 402x690 (el
-// iPhone de Javier en Chrome: 402x690 es lo que reporta su `?diag`). Por variante y tamaño:
-//   - % de la TINTA del retrato bajo texto o botones (líneas del H1 y del subtítulo con
-//     `Range.getClientRects`, que ciñe la línea y no la caja del bloque; botones por su caja),
-//     bajo los clientes y bajo "[click for ASCII]" si está visible;
-//   - lo mismo solo para la CABEZA (ojos y hocico), con la caja medida aquí mismo (ver abajo);
-//   - % de la cabeza fuera de la primera pantalla;
-//   - si "[click for ASCII]" sale tras un TOQUE (en táctil el :hover se queda pegado) y si pisa a
-//     los clientes.
-// Las variantes con `f` fuerzan la FOTO DE RESPALDO (`?m=…,f`): su cabeza se mide con su propio
-// perfil, porque no está donde la del vídeo.
-// La tinta se lee de CAPTURAS con el texto oculto (`visibility: hidden`, no mueve el layout), no
-// con `drawImage` del canvas WebGL: esa lectura devolvió una franja entera a cero a 402 px (sin
-// `preserveDrawingBuffer` no está garantizada fuera del frame de dibujo). La captura pasa por el
-// compositor. Se promedian FOTOGRAMAS repartidos por el loop del vídeo (el jaguar se mueve).
-//
-// CAJA DE LA CABEZA: se mide sobre la variante `actual` con el perfil de tinta por filas del
-// canvas (en fracción de su alto, que no depende del aspecto mientras el canvas sea más alto que
-// el clip; comprobado a los tres tamaños). Arriba: primera fila con tinta. Abajo: la fila donde
-// la tinta del tercio izquierdo (bigotes y hocico, que no tiene cuerpo detrás) cae por debajo del
-// 5 % de su pico. Se imprime para copiarla al probador.
-//
-// Mandos: ANCHOS=390x844,320x640 · VARIANTES=actual,a,b,c,a+b,c80,c85,b+c,f,a+b+f,a+b+fhoy ·
-// FOTOGRAMAS=8
-// Salida: recon/retrato-movil-<ancho>x<alto>.txt|json y screenshots/retrato-movil/ (más una hoja
-// por tamaño). Los tres tamaños juntos pasan de los 7 min del guardián: córrelos de uno en uno.
-import { chromium, type Page } from 'playwright';
+// Reescrita el 2026-12-26: antes comparaba las variantes del probador TEMPORAL `?m=` (está en el
+// historial de git); ahora comprueba el diseño decidido. Congela el vídeo en 12 instantes del loop
+// y mide sobre CAPTURAS (no `drawImage` del canvas WebGL, que devolvió franjas a cero):
+//   - hueco entre los botones y la primera tinta;
+//   - % de tinta de la CABEZA (franja 0.42–0.70 del alto del canvas) bajo texto, botones, clientes y
+//     bajo el botón "tap for…"; este último, además, separando la CARA del lomo (ver CARA_X);
+//   - el canvas cubre la primera pantalla sin asomar su borde inferior, y los clientes van debajo;
+//   - el botón: visible, dentro de la franja del fundido, 44 px, sin pisar nada, y su rótulo.
+// `foto` fuerza el respaldo rechazando `play()`, como el modo de bajo consumo.
+// Mandos: ANCHOS=320x640,402x690 · Salida: screenshots/retrato-movil/final/ y recon/retrato-movil.txt
+import { chromium, type Browser, type Page } from 'playwright';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
 import { startPreview } from './lib/preview.ts';
 
 const PUERTO = 4221;
-const OUT = 'screenshots/retrato-movil';
+const OUT = 'screenshots/retrato-movil/final';
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+const TAMANOS = (process.env.ANCHOS ?? '320x640,375x553,390x844,402x690,430x932,768x1024,844x390')
+  .split(',')
+  .map((s) => s.split('x').map(Number) as [number, number]);
+const INSTANTES = Array.from({ length: 12 }, (_, i) => +(i * 0.633 + 0.1).toFixed(2));
+const FUNDIDO = 48;
+const CABEZA = [0.42, 0.7] as const;
+/** Ancho de la cara (hocico, ojos, mandíbula) en fracción del ALTO del canvas, que es lo que fija la
+ *  escala. El jaguar se mueve de lado durante el loop, así que se cuenta desde el hocico de CADA
+ *  instante: la primera columna con tinta densa. Leído de las capturas de los 12 instantes. */
+const CARA_ANCHO = 0.14;
+/** A 320x640 el rótulo roza la punta de la mandíbula, ya casi fundida (2.2 % en el peor instante):
+ *  no hay otro sitio en esa pantalla. En los demás tamaños tiene que ser 0. */
+const CARA_TOPE = (w: number): number => (w <= 320 ? 0.03 : 0);
 
-const ANCHOS = (process.env.ANCHOS ?? '390x844,320x640,402x690').split(',').map((s) => {
-  const [w, h] = s.split('x').map(Number);
-  return { w: w ?? 390, h: h ?? 844 };
-});
-const CONSULTA: Record<string, string> = {
-  actual: '',
-  a: '?m=a',
-  b: '?m=b',
-  c: '?m=c',
-  'a+b': '?m=a,b',
-  c80: '?m=c&mc=0.80',
-  c85: '?m=c&mc=0.85',
-  'b+c': '?m=b,c',
-  // `f` fuerza la foto de respaldo con el encuadre propuesto (1.4 · 0.3/0); `fhoy` con el de hoy.
-  f: '?m=f',
-  'a+b+f': '?m=a,b,f',
-  'a+b+fhoy': '?m=a,b,f&mf=1,0.5,0.5',
-};
-const VARIANTES = (process.env.VARIANTES ?? 'actual,a,b,c,a+b,c80,c85,b+c,f,a+b+f,a+b+fhoy').split(',');
-if (VARIANTES[0] !== 'actual')
-  throw new Error('VARIANTES debe empezar por actual: de ahí sale la caja de la cabeza');
-const FOTOGRAMAS = Number(process.env.FOTOGRAMAS ?? 8);
-const PASO_MS = 900; // 8 x 0.9 s recorren el loop de 7.63 s
+type Caja = [number, number, number, number];
+let fallos = 0;
 
-interface Caja {
-  x0: number;
-  y0: number;
-  x1: number;
-  y1: number;
-}
-interface Cajas {
-  canvas: Caja;
-  hero: Caja;
-  texto: Caja[];
-  botones: Caja[];
-  clientes: Caja[];
-  hint: Caja[];
-  vista: Caja;
-}
-/** Caja de la cabeza en fracciones del canvas. Se rellena con la medida de `actual`. */
-interface Cabeza {
-  y0: number;
-  y1: number;
-  x1: number;
+async function congelar(page: Page, t: number): Promise<void> {
+  await page.evaluate(async (tt) => {
+    const g = (window as unknown as { __asciiGL: Record<string, unknown> }).__asciiGL;
+    const v = g.clip as HTMLVideoElement;
+    g.frozen = true;
+    v.pause();
+    await new Promise<void>((res) => {
+      v.addEventListener('seeked', () => res(), { once: true });
+      v.currentTime = tt;
+      setTimeout(res, 1500);
+    });
+    g.lastSample = 0;
+    g.sampleSeq = 0;
+  }, t);
+  await sleep(600); // con menos, la captura salía con la pose anterior
 }
 
-async function cajas(page: Page): Promise<Cajas> {
-  return page.evaluate(() => {
-    const c = (r: DOMRect) => ({ x0: r.left, y0: r.top + scrollY, x1: r.right, y1: r.bottom + scrollY });
-    const lineas = (sel: string): ReturnType<typeof c>[] => {
-      const out: ReturnType<typeof c>[] = [];
-      document.querySelectorAll(sel).forEach((el) => {
-        const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-        for (let n = w.nextNode(); n; n = w.nextNode()) {
-          if (!n.textContent?.trim()) continue;
-          const r = document.createRange();
-          r.selectNodeContents(n);
-          for (const b of r.getClientRects()) if (b.width > 0 && b.height > 0) out.push(c(b));
-        }
-      });
-      return out;
-    };
-    const de = (sel: string) => [...document.querySelectorAll(sel)].map((e) => c(e.getBoundingClientRect()));
-    const hintEl = document.querySelector<HTMLElement>('.hero__hint');
-    const hintVisible = hintEl && Number(getComputedStyle(hintEl).opacity) > 0.01;
-    const q = (s: string) => c(document.querySelector(s)!.getBoundingClientRect());
-    return {
-      canvas: q('[data-ascii]'),
-      hero: q('.hero'),
-      texto: lineas('.hero__title, .hero__sub'),
-      botones: de('.hero__actions > *'),
-      clientes: de('.hero__clients > *'),
-      hint: hintVisible ? de('.hero__hint') : [],
-      vista: { x0: 0, y0: 0, x1: innerWidth, y1: innerHeight },
-    };
-  });
-}
-
-interface Cuenta {
-  tinta: number;
-  bajoTB: number;
-  bajoClientes: number;
-  bajoHint: number;
-  cabeza: number;
-  cabezaBajoUI: number;
-  cabezaFuera: number;
-  perfil: number[][]; // 50 filas x 3 tercios, en fracción del canvas
-}
-
-/** Una captura del recorte visible del canvas, con el texto oculto, contada en la página. */
-async function contar(page: Page, k: Cajas, cab: Cabeza): Promise<Cuenta> {
-  const x0 = Math.max(k.canvas.x0, k.hero.x0, 0);
-  const y0 = Math.max(k.canvas.y0, k.hero.y0, 0);
-  const x1 = Math.min(k.canvas.x1, k.hero.x1);
-  const y1 = Math.min(k.canvas.y1, k.hero.y1);
-  const clip = { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
-  const png = await page.screenshot({ clip, fullPage: true, scale: 'css' });
+async function medir(page: Page, w: number, h: number, canvas: Caja, ui: Caja[], hint: Caja) {
+  const b64 = (await page.screenshot({ scale: 'css' })).toString('base64');
   return page.evaluate(
-    async ({ b64, clip, k, cab }) => {
+    async ({ b64, w, h, canvas, ui, hint, CABEZA, CARA_ANCHO }) => {
       const img = new Image();
       img.src = `data:image/png;base64,${b64}`;
       await img.decode();
       const o = document.createElement('canvas');
-      o.width = img.naturalWidth;
-      o.height = img.naturalHeight;
+      o.width = w;
+      o.height = h;
       const x = o.getContext('2d')!;
-      x.drawImage(img, 0, 0);
-      const d = x.getImageData(0, 0, o.width, o.height).data;
-      const sx = clip.width / o.width;
-      const sy = clip.height / o.height;
-      const dentro = (px: number, py: number, cs: typeof k.texto) =>
-        cs.some((b) => px >= b.x0 && px < b.x1 && py >= b.y0 && py < b.y1);
-      const ui = [...k.texto, ...k.botones, ...k.clientes, ...k.hint];
-      const tb = [...k.texto, ...k.botones];
-      const cw = k.canvas.x1 - k.canvas.x0;
-      const ch = k.canvas.y1 - k.canvas.y0;
-      const r: {
-        tinta: number;
-        bajoTB: number;
-        bajoClientes: number;
-        bajoHint: number;
-        cabeza: number;
-        cabezaBajoUI: number;
-        cabezaFuera: number;
-        perfil: number[][];
-      } = {
-        tinta: 0,
-        bajoTB: 0,
-        bajoClientes: 0,
-        bajoHint: 0,
-        cabeza: 0,
-        cabezaBajoUI: 0,
-        cabezaFuera: 0,
-        perfil: Array.from({ length: 50 }, () => [0, 0, 0]),
+      x.drawImage(img, 0, 0, w, h);
+      const d = x.getImageData(0, 0, w, h).data;
+      const en = (px: number, py: number, b: number[]): boolean =>
+        px >= b[0]! && px < b[2]! && py >= b[1]! && py < b[3]!;
+      const alto = canvas[3] - canvas[1];
+      const tinta = (i: number, j: number): boolean => {
+        const n = (j * w + i) * 4;
+        return 0.2126 * d[n]! + 0.7152 * d[n + 1]! + 0.0722 * d[n + 2]! >= 26;
       };
-      for (let j = 0; j < o.height; j++) {
-        for (let i = 0; i < o.width; i++) {
-          const n = (j * o.width + i) * 4;
-          const l = 0.2126 * (d[n] ?? 0) + 0.7152 * (d[n + 1] ?? 0) + 0.0722 * (d[n + 2] ?? 0);
-          if (l < 26) continue;
-          const px = clip.x + (i + 0.5) * sx;
-          const py = clip.y + (j + 0.5) * sy;
-          const fx = (px - k.canvas.x0) / cw;
-          const fy = (py - k.canvas.y0) / ch;
-          r.tinta++;
-          r.perfil[Math.min(49, Math.max(0, Math.floor(fy * 50)))]![Math.min(2, Math.floor(fx * 3))]!++;
-          if (dentro(px, py, tb)) r.bajoTB++;
-          if (dentro(px, py, k.clientes)) r.bajoClientes++;
-          if (dentro(px, py, k.hint)) r.bajoHint++;
-          if (fy >= cab.y0 && fy <= cab.y1 && fx <= cab.x1) {
-            r.cabeza++;
-            if (dentro(px, py, ui)) r.cabezaBajoUI++;
-            if (py > k.vista.y1) r.cabezaFuera++;
+      let hocico = 0;
+      for (let i = 0; i < w; i++) {
+        let col = 0;
+        for (let j = Math.ceil(canvas[1] + 0.5 * alto); j < Math.min(h, canvas[1] + CABEZA[1] * alto); j++)
+          if (tinta(i, j)) col++;
+        if (col > 0.03 * alto) {
+          hocico = i;
+          break;
+        }
+      }
+      const r = { hocico, primera: -1, cabeza: 0, bajoUI: 0, bajoHint: 0, caraBajoHint: 0 };
+      for (let j = 0; j < h; j++) {
+        let fila = 0;
+        for (let i = 0; i < w; i++) {
+          if (!tinta(i, j)) continue;
+          fila++;
+          const fy = (j - canvas[1]) / alto;
+          if (fy < CABEZA[0] || fy > CABEZA[1]) continue;
+          r.cabeza++;
+          if (ui.some((b) => en(i, j, b))) r.bajoUI++;
+          if (en(i, j, hint)) {
+            r.bajoHint++;
+            if (i < hocico + CARA_ANCHO * alto) r.caraBajoHint++;
           }
         }
+        if (fila >= 2 && r.primera < 0) r.primera = j;
       }
       return r;
     },
-    { b64: png.toString('base64'), clip, k, cab },
+    { b64, w, h, canvas, ui, hint, CABEZA, CARA_ANCHO },
   );
 }
 
-// El marcador verde del probador también: es tinta para el umbral y contaminaba la caja de la foto.
-const OCULTAR = '.hero__text, .hero__clients, .hero__hint, .nav, [data-probador-marca]';
-async function ocultarTexto(page: Page, si: boolean): Promise<void> {
-  await page.evaluate(
-    ({ sel, si }) => {
-      document.querySelectorAll<HTMLElement>(sel).forEach((e) => {
-        if (si) e.style.setProperty('visibility', 'hidden', 'important');
-        else e.style.removeProperty('visibility');
-      });
-    },
-    { sel: OCULTAR, si },
+async function caso(browser: Browser, url: string, w: number, h: number, foto: boolean): Promise<string[]> {
+  const log = [`\n== ${w}x${h}${foto ? ' · foto de respaldo' : ''} ==`];
+  const check = (n: string, ok: boolean, det = ''): void => {
+    if (!ok) fallos++;
+    log.push(`${ok ? 'OK  ' : 'FAIL'}  ${n}${det ? ` — ${det}` : ''}`);
+  };
+  const ctx = await browser.newContext({
+    viewport: { width: w, height: h },
+    isMobile: true,
+    hasTouch: true,
+    deviceScaleFactor: 2,
+  });
+  if (foto)
+    await ctx.addInitScript(() => {
+      HTMLMediaElement.prototype.play = () => Promise.reject(new DOMException('simulado', 'NotAllowedError'));
+    });
+  const page = await ctx.newPage();
+  await page.goto(url, { waitUntil: 'load' });
+  await page.waitForFunction(
+    () => document.querySelector<HTMLElement>('[data-ascii]')?.dataset.glReveal === '1.000',
+    null,
+    { timeout: 60_000 },
   );
-}
+  await sleep(1800); // entrada del texto y de los clientes
 
-/** Caja de la cabeza a partir del perfil por filas (ver cabecera). */
-function cabezaDe(perfil: number[][]): Cabeza {
-  const filas = perfil.map((f) => f.reduce((a, b) => a + b, 0));
-  const total = filas.reduce((a, b) => a + b, 0);
-  const y0i = filas.findIndex((v) => v > total * 0.002);
-  const izq = perfil.map((f) => f[0] ?? 0);
-  const pico = Math.max(...izq);
-  const picoI = izq.indexOf(pico);
-  let y1i = picoI;
-  while (y1i < 49 && (izq[y1i + 1] ?? 0) >= pico * 0.05) y1i++;
-  return { y0: y0i / 50, y1: (y1i + 1) / 50, x1: 1 };
-}
+  const g = await page.evaluate(() => {
+    const c = (r: DOMRect): [number, number, number, number] => [r.left, r.top, r.right, r.bottom];
+    const de = (s: string) => [...document.querySelectorAll(s)].map((e) => c(e.getBoundingClientRect()));
+    const texto = [...document.querySelectorAll('.hero__title, .hero__sub')].flatMap((e) => {
+      const r = document.createRange();
+      r.selectNodeContents(e);
+      return [...r.getClientRects()].map(c);
+    });
+    const b = document.querySelector<HTMLElement>('.hero__hint')!;
+    return {
+      scroll: scrollY,
+      canvas: de('[data-ascii]')[0]!,
+      hero: de('.hero')[0]!,
+      texto,
+      botones: de('.hero__text .hero__actions > *'),
+      clientes: de('.hero__clients > *'),
+      hint: c(b.getBoundingClientRect()),
+      hintLinea: (() => {
+        const r = document.createRange();
+        r.selectNodeContents(b);
+        return c(r.getBoundingClientRect());
+      })(),
+      hintOpacidad: Number(getComputedStyle(b).opacity),
+      hintTexto: b.innerText,
+      fuente: document.querySelector<HTMLElement>('[data-ascii]')!.dataset.glFuente,
+      ancho: document.documentElement.scrollWidth,
+    };
+  });
+  const vertical = h > w;
+  const finBotones = Math.max(...g.botones.map((b) => b[3]));
+  const ui = [...g.texto, ...g.botones, ...g.clientes];
+  const slug = `${w}x${h}${foto ? '-foto' : ''}`;
+  check('fuente esperada', g.fuente === (foto ? 'foto' : 'video'), g.fuente);
+  check('sin desborde horizontal', g.ancho <= w, `${g.ancho} px`);
 
-const pct = (a: number, b: number): string => (b > 0 ? `${((100 * a) / b).toFixed(1)} %` : '—');
+  const [hx0, hy0, hx1, hy1] = g.hint;
+  const choca = ui.filter((b) => b[0] < hx1 && b[2] > hx0 && b[1] < hy1 && b[3] > hy0).length;
+  check(
+    'el botón ASCII se ve en la primera pantalla y mide ≥ 44 px',
+    g.hintOpacidad > 0.99 && hy1 <= h && hy0 >= 0 && hx1 <= w && hy1 - hy0 >= 44,
+    `"${g.hintTexto}" x ${hx0.toFixed(0)}–${hx1.toFixed(0)} · y ${hy0.toFixed(0)}–${hy1.toFixed(0)}`,
+  );
+  check('y no pisa texto, botones ni clientes', choca === 0, `${choca} choques`);
+  if (vertical) {
+    check('dentro de la franja del fundido', hy0 >= h - FUNDIDO);
+    check(
+      'el canvas cubre la primera pantalla (ni sube del hero ni asoma por abajo)',
+      g.canvas[1] >= -0.5 && g.canvas[3] >= h - 0.5,
+      `y ${g.canvas[1].toFixed(0)}–${g.canvas[3].toFixed(0)}`,
+    );
+    const yCli = Math.min(...g.clientes.map((b) => b[1]));
+    check('los clientes van debajo de la primera pantalla', yCli >= h, `y=${yCli.toFixed(0)}`);
+  }
+  await page.screenshot({ path: `${OUT}/${slug}-pantalla.png` });
+  await page.screenshot({
+    path: `${OUT}/${slug}-hero.png`,
+    fullPage: true,
+    clip: { x: 0, y: 0, width: w, height: g.hero[3] + 40 },
+  });
+
+  if (vertical) {
+    const css =
+      '.hero__text,.hero__clients,.hero__hint,.nav{visibility:hidden}.hero__text *,.nav *{visibility:hidden}';
+    const estilo = await page.addStyleTag({ content: css });
+    const huecos: number[] = [];
+    const s = { cabeza: 0, bajoUI: 0, bajoHint: 0, cara: 0, peorHint: 0, peorCara: 0, veces: 0 };
+    for (const t of foto ? [0] : INSTANTES) {
+      if (!foto) await congelar(page, t);
+      const m = await medir(page, w, h, g.canvas, ui, g.hintLinea); // lo que se ve es la línea: no lleva caja
+      huecos.push(m.primera - finBotones);
+      s.cabeza += m.cabeza;
+      s.bajoUI += m.bajoUI;
+      s.bajoHint += m.bajoHint;
+      s.cara += m.caraBajoHint;
+      if (m.caraBajoHint > 0) s.veces++;
+      s.peorHint = Math.max(s.peorHint, m.bajoHint / m.cabeza);
+      s.peorCara = Math.max(s.peorCara, m.caraBajoHint / m.cabeza);
+      // Con el botón puesto, para juzgar a ojo cada instante
+      if (!foto && w === 320) {
+        await estilo.evaluate((e) => ((e as HTMLStyleElement).disabled = true));
+        await page.screenshot({ path: `${OUT}/320-instantes/${t.toFixed(2)}.png` });
+        await estilo.evaluate((e) => ((e as HTMLStyleElement).disabled = false));
+      }
+    }
+    huecos.sort((a, b) => a - b);
+    const pc = (n: number): string => `${(100 * n).toFixed(1)} %`;
+    log.push(
+      `      hueco botones→tinta: mín ${huecos[0]!.toFixed(0)} · mediana ${huecos[huecos.length >> 1]!.toFixed(0)} · máx ${huecos.at(-1)!.toFixed(0)} px` +
+        ` · fin de la cabeza a ${(h - g.canvas[1] - CABEZA[1] * (g.canvas[3] - g.canvas[1])).toFixed(0)} px del corte`,
+    );
+    check('la cabeza nunca toca los botones', huecos[0]! > 0);
+    check('cabeza bajo texto, botones o clientes: 0', s.bajoUI === 0, pc(s.bajoUI / s.cabeza));
+    check(
+      'el botón ASCII no tapa la cara en ningún instante (a 320, tope 3 %)',
+      s.peorCara <= CARA_TOPE(w),
+      `cara, peor instante ${pc(s.peorCara)} (la roza en ${s.veces} de ${huecos.length}) · franja 0.42–0.70 entera (con lomo) media ${pc(s.bajoHint / s.cabeza)}, peor ${pc(s.peorHint)}`,
+    );
+    await estilo.evaluate((e) => (e as HTMLStyleElement).remove());
+  }
+
+  // El botón funciona al toque y cambia de rótulo
+  await page.touchscreen.tap((hx0 + hx1) / 2, (hy0 + hy1) / 2);
+  await sleep(1500);
+  const tras = await page.evaluate(() => {
+    const b = document.querySelector<HTMLElement>('.hero__hint')!;
+    return {
+      texto: b.innerText,
+      pressed: b.getAttribute('aria-pressed'),
+      modo: document.querySelector<HTMLElement>('[data-ascii]')!.dataset.glMode,
+    };
+  });
+  check(
+    'al tocarlo pasa a color y cambia de rótulo',
+    tras.modo === 'color' &&
+      tras.pressed === 'true' &&
+      /ascii/i.test(tras.texto) &&
+      /color/i.test(g.hintTexto),
+    `"${g.hintTexto}" → "${tras.texto}" · ${tras.modo}`,
+  );
+  await page.screenshot({ path: `${OUT}/${slug}-color.png` });
+  await ctx.close();
+  return log;
+}
 
 try {
-  mkdirSync(OUT, { recursive: true });
+  mkdirSync(`${OUT}/320-instantes`, { recursive: true });
   mkdirSync('recon', { recursive: true });
-  const browser = await chromium
-    .launch({ channel: 'chrome', headless: false })
-    .catch(() => chromium.launch({ headless: false }));
   const preview = startPreview(PUERTO);
   for (let i = 0; i < 60; i++) {
     try {
@@ -240,186 +264,26 @@ try {
     } catch {
       /* aún no */
     }
-    await sleep(400);
+    await sleep(300);
   }
-
-  const lineas: string[] = [];
-  const say = (s = ''): void => {
-    console.log(s);
-    lineas.push(s);
-  };
-  const json: Record<string, unknown> = {};
-  // Provisional hasta medir `actual` en cada tamaño: el perfil decide la caja de verdad.
-  let cab: Cabeza = { y0: 0.4, y1: 0.7, x1: 1 };
-
-  for (const { w, h } of ANCHOS) {
-    const ctx = await browser.newContext({
-      viewport: { width: w, height: h },
-      isMobile: true,
-      hasTouch: true,
-      deviceScaleFactor: 2,
-    });
-    const page = await ctx.newPage();
-    say(`\n== ${w}x${h} ==`);
-    for (const v of VARIANTES) {
-      const consulta = CONSULTA[v];
-      if (consulta === undefined) throw new Error(`variante desconocida: ${v}`);
-      await page.goto(preview.url + consulta, { waitUntil: 'load', timeout: 60_000 });
-      await page.bringToFront();
-      await page.waitForFunction(
-        () => document.querySelector<HTMLElement>('[data-ascii]')?.dataset.glReveal === '1.000',
-        null,
-        { timeout: 30_000 },
-      );
-      await sleep(1500); // entrada del texto y de los clientes
-      if (v.includes('f')) {
-        await page.waitForFunction(() => document.documentElement.dataset.probadorFoto === '1', null, {
-          timeout: 15_000,
-        });
-        await sleep(800);
-      }
-      const probador = await page.evaluate(() => document.documentElement.dataset.probador ?? '');
-      if (consulta && !probador) throw new Error(`?m= no llegó al probador en ${v}`);
-      // Arriba del todo: en una corrida la captura de `a` salió desplazada una pantalla (sin
-      // efecto en los números, que van en coordenadas de página, pero sí en la imagen).
-      await page.evaluate(() => window.scrollTo(0, 0));
-      await sleep(300);
-      const sy = await page.evaluate(() => scrollY);
-      if (sy !== 0) throw new Error(`${v}: la página sigue desplazada (scrollY ${sy})`);
-      const k = await cajas(page);
-      await page.screenshot({ path: `${OUT}/${w}/${VARIANTES.indexOf(v)}-${v}.png` });
-      // Con `b` los clientes quedan bajo la primera pantalla: se fotografía el hero entero y el
-      // arranque de la sección siguiente, para ver la franja de clientes y dónde se corta el cuerpo.
-      if (v.includes('b')) {
-        mkdirSync(`${OUT}/hero-completo`, { recursive: true });
-        await page.screenshot({
-          path: `${OUT}/hero-completo/${w}-${v}.png`,
-          fullPage: true,
-          clip: { x: 0, y: 0, width: w, height: k.hero.y1 + 80 },
-        });
-      }
-
-      await ocultarTexto(page, true);
-      const sum: Cuenta = {
-        tinta: 0,
-        bajoTB: 0,
-        bajoClientes: 0,
-        bajoHint: 0,
-        cabeza: 0,
-        cabezaBajoUI: 0,
-        cabezaFuera: 0,
-        perfil: Array.from({ length: 50 }, () => [0, 0, 0]),
-      };
-      // La caja de la cabeza sale de `actual`, que se mide primero; las demás la heredan.
-      const cuentas: Cuenta[] = [];
-      for (let f = 0; f < FOTOGRAMAS; f++) {
-        cuentas.push(await contar(page, k, cab));
-        await sleep(PASO_MS);
-      }
-      await ocultarTexto(page, false);
-      for (const c of cuentas) {
-        c.perfil.forEach((fila, j) => fila.forEach((n, i) => (sum.perfil[j]![i]! += n)));
-      }
-      // La foto tiene su propia cabeza: su caja sale de su propio perfil (el perfil va en
-      // fracciones del canvas, así que no depende de dónde esté colocado). La del vídeo se
-      // restaura para las variantes siguientes.
-      const cabVideo = cab;
-      if (v === 'actual' || v.includes('f')) {
-        cab = cabezaDe(sum.perfil);
-        say(
-          `caja de la cabeza (fracción del canvas): y ${cab.y0.toFixed(2)}–${cab.y1.toFixed(2)} · ` +
-            `perfil por tercios (izq/centro/der) cada 0.02:`,
-        );
-        sum.perfil.forEach((f, j) => {
-          if (f.some((n) => n > 0))
-            say(`   ${(j / 50).toFixed(2)} ${f.map((n) => String(n).padStart(6)).join('')}`);
-        });
-        // Con la caja ya medida, se recuentan los fotogramas de `actual`: el perfil no depende
-        // de ella, solo los contadores de cabeza.
-        cuentas.length = 0;
-        await ocultarTexto(page, true);
-        for (let f = 0; f < FOTOGRAMAS; f++) {
-          cuentas.push(await contar(page, k, cab));
-          await sleep(PASO_MS);
-        }
-        await ocultarTexto(page, false);
-      }
-      for (const c of cuentas) {
-        sum.tinta += c.tinta;
-        sum.bajoTB += c.bajoTB;
-        sum.bajoClientes += c.bajoClientes;
-        sum.bajoHint += c.bajoHint;
-        sum.cabeza += c.cabeza;
-        sum.cabezaBajoUI += c.cabezaBajoUI;
-        sum.cabezaFuera += c.cabezaFuera;
-      }
-      // "[click for ASCII]" tras un TOQUE: en táctil el :hover se queda pegado (reproducido en la
-      // emulación de Chrome). Se toca el centro del canvas visible y se mira si el hint sale y si
-      // pisa a los clientes.
-      // El punto se busca donde lo que queda encima es el canvas (con texto encima el toque no
-      // llega al retrato y el :hover no se activa).
-      const punto = await page.evaluate(() => {
-        const c = document.querySelector('[data-ascii]')!;
-        for (let y = innerHeight - 30; y > 0; y -= 20)
-          for (let x = innerWidth * 0.7; x > 10; x -= 20)
-            if (document.elementFromPoint(x, y) === c) return { x, y };
-        return null;
-      });
-      if (!punto) throw new Error(`${v}: no hay punto del canvas sin nada encima para tocarlo`);
-      const { x: cx, y: cy } = punto;
-      await page.touchscreen.tap(cx, cy);
-      await sleep(1200);
-      const hint = await page.evaluate(() => {
-        const e = document.querySelector<HTMLElement>('.hero__hint')!;
-        const b = e.getBoundingClientRect();
-        const visible = Number(getComputedStyle(e).opacity) > 0.01;
-        const choca = [...document.querySelectorAll('.hero__clients > *')].some((c) => {
-          const r = c.getBoundingClientRect();
-          return r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top;
-        });
-        const hover = document.querySelector('.hero__visual')!.matches(':hover');
-        return { visible, choca: visible && choca, hover };
-      });
-      const cabUsada = cab;
-      if (v.includes('f')) cab = cabVideo;
-      const peorTB = Math.max(...cuentas.map((c) => (c.tinta ? c.bajoTB / c.tinta : 0)));
-      const peorCab = Math.max(...cuentas.map((c) => (c.cabeza ? c.cabezaBajoUI / c.cabeza : 0)));
-      say(
-        `${v.padEnd(7)} tinta bajo texto/botones ${pct(sum.bajoTB, sum.tinta).padStart(7)} (peor fotograma ${(100 * peorTB).toFixed(1)} %)` +
-          ` · bajo clientes ${pct(sum.bajoClientes, sum.tinta).padStart(7)}` +
-          ` · hint tras un toque en (${Math.round(cx)},${Math.round(cy)}): ${hint.visible ? (hint.choca ? 'VISIBLE y CHOCA con los clientes' : 'visible') : 'oculto'}${hint.hover ? '' : ' (sin :hover)'}` +
-          ` · CABEZA bajo texto/botones/clientes ${pct(sum.cabezaBajoUI, sum.cabeza).padStart(7)} (peor ${(100 * peorCab).toFixed(1)} %)` +
-          ` · cabeza fuera de la 1.ª pantalla ${pct(sum.cabezaFuera, sum.cabeza)}` +
-          (v === 'actual' || v.includes('f')
-            ? ` · caja ${cabUsada.y0.toFixed(2)}–${cabUsada.y1.toFixed(2)}`
-            : '') +
-          ` · canvas ${Math.round(k.canvas.x1 - k.canvas.x0)}x${Math.round(k.canvas.y1 - k.canvas.y0)} en y=${Math.round(k.canvas.y0)} · hero ${Math.round(k.hero.y1)} px`,
-      );
-      json[`${w}x${h}:${v}`] = {
-        ...sum,
-        perfil: undefined,
-        peorTB,
-        peorCab,
-        cajas: k,
-        cabeza: cabUsada,
-        hint,
-      };
-    }
-    await ctx.close();
-    // Un archivo por tamaño: las tres medidas juntas pasan de los 7 min del guardián de
-    // `startPreview`, así que se corren por separado (ANCHOS=402x690) sin pisarse.
-    const propias = lineas.splice(0);
-    writeFileSync(`recon/retrato-movil-${w}x${h}.txt`, propias.join('\n') + '\n');
-    writeFileSync(`recon/retrato-movil-${w}x${h}.json`, JSON.stringify(json, null, 2));
-    for (const clave of Object.keys(json)) delete json[clave];
-    execFileSync(process.execPath, ['scripts/contact-sheet.ts', `${OUT}/${w}`, `${OUT}/hoja-${w}.png`, '8'], {
-      stdio: 'ignore',
-    });
-  }
-
+  // Geometría sobre fotogramas congelados: correr tamaños a la vez no altera la medida.
+  const browser = await chromium.launch({ channel: 'chrome' });
+  const casos = TAMANOS.flatMap(([w, h]) => [
+    { w, h, foto: false },
+    ...(w < 430 ? [{ w, h, foto: true }] : []),
+  ]);
+  const logs: string[][] = [];
+  for (let i = 0; i < casos.length; i += 5)
+    logs.push(
+      ...(await Promise.all(casos.slice(i, i + 5).map((c) => caso(browser, preview.url, c.w, c.h, c.foto)))),
+    );
+  const txt = logs.map((l) => l.join('\n')).join('\n');
+  console.log(txt);
+  console.log(fallos === 0 ? '\nTODO OK' : `\n${fallos} FALLO(S)`);
+  writeFileSync('recon/retrato-movil.txt', txt + '\n');
   await browser.close();
   preview.stop();
-  process.exit(0);
+  process.exit(fallos === 0 ? 0 : 1);
 } catch (e) {
   console.error(e);
   process.exit(1);

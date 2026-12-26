@@ -52,6 +52,9 @@ export const site = {
     canvasAlt: 'ASCII portrait of a roaring jaguar rendered from a photograph',
     asciiHint: '[click to reveal]',
     asciiHintBack: '[click for ASCII]',
+    // En táctil no hay clic ni hover: el rótulo está siempre a la vista
+    asciiHintTouch: 'tap for color',
+    asciiHintBackTouch: 'tap for ASCII',
   },
 
   clients: {

@@ -12,7 +12,7 @@
 
 import { AsciiPortraitGL } from '../effects/ascii/AsciiPortraitGL.ts';
 import { site } from '../content/site.ts';
-import type { Module } from '../core/utils.ts';
+import { isTouch, type Module } from '../core/utils.ts';
 
 const SRC = '/img/portrait/portrait.png';
 /** Fuente del hero: el clip ya reencuadrado y con el loop disuelto (`scripts/prep-video.ts`). */
@@ -42,14 +42,18 @@ function conectarToggle(
       },
     });
   }
-  return (mode) => {
+  const { asciiHint, asciiHintBack, asciiHintTouch, asciiHintBackTouch } = site.hero;
+  const [aColor, aAscii] = isTouch() ? [asciiHintTouch, asciiHintBackTouch] : [asciiHint, asciiHintBack];
+  const avisar = (mode: 'ascii' | 'color'): void => {
     if (!toggle) return;
-    toggle.textContent = mode === 'color' ? site.hero.asciiHintBack : site.hero.asciiHint;
+    toggle.textContent = mode === 'color' ? aAscii : aColor;
     // Es un interruptor de dos estados: el rótulo cambia para quien lo ve y `aria-pressed` lo
     // dice para quien no. Sin él, el estado solo se deducía de un texto que además es una
     // instrucción ("click to reveal"), no un estado.
     toggle.setAttribute('aria-pressed', mode === 'color' ? 'true' : 'false');
   };
+  avisar('ascii'); // el HTML trae el rótulo de ratón
+  return avisar;
 }
 
 /**

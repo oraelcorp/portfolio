@@ -133,8 +133,8 @@ function hero(): string {
     <div class="hero__visual" data-hero-visual>
       <canvas class="hero__canvas" data-ascii aria-hidden="true"></canvas>
       <p class="visually-hidden">${esc(site.hero.canvasAlt)}</p>
-      <button class="hero__hint t-mono-sm" type="button" data-ascii-toggle aria-pressed="false">${esc(site.hero.asciiHint)}</button>
     </div>
+    <button class="hero__hint t-mono-sm" type="button" data-ascii-toggle aria-pressed="false">${esc(site.hero.asciiHint)}</button>
 
     <div class="hero__clients" data-hero-clients>
       ${clients}
