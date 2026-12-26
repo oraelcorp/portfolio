@@ -157,9 +157,12 @@ export function initAscii(ready: Promise<void>): Module {
         // hero salía VACÍO. Con `play()` rechazado (bajo consumo de iOS) entra al momento; sin
         // fotogramas, a los 3 s; y se vuelve al vídeo en cuanto los dé. Encuadre de la foto
         // decidido por Javier (2026-12-26): pone su cabeza en 0.36–0.70 del alto del canvas, casi
-        // donde la del vídeo, así que tampoco cae bajo el texto en móvil.
+        // donde la del vídeo, así que tampoco cae bajo el texto en móvil. El foco x era 0.3 cuando la
+        // foto salía un 14 % estrecha; a su ancho real, 0.24 conserva el mismo borde izquierdo (hocico).
         fallbackSrc: SRC,
-        fallbackFrame: { zoom: 1.4, focus: { x: 0.3, y: 0 } },
+        fallbackFrame: { zoom: 1.4, focus: { x: 0.24, y: 0 } },
+        // `?glrespaldo` enseña la foto de respaldo aunque el vídeo funcione.
+        forceFallback: q.has('glrespaldo'),
         // Por defecto, la RAMPA DE 11 TONOS de Javier (checkpoint B): sustituye tanto al RGB
         // literal de la foto como a las bandas derivadas de Otsu. Las otras siguen accesibles
         // por URL para poder comparar: `?glpal=poster|bands|ramp|photo`.

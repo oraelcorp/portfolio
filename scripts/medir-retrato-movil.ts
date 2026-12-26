@@ -156,6 +156,16 @@ async function caso(browser: Browser, url: string, w: number, h: number, foto: b
       hintTexto: b.innerText,
       fuente: document.querySelector<HTMLElement>('[data-ascii]')!.dataset.glFuente,
       ancho: document.documentElement.scrollWidth,
+      // Proporción con que se pinta la fuente: ancho/alto del recorte en píxeles REALES de la fuente
+      // entre ancho/alto de la rejilla. 1 = sin deformar (la foto salía a 0.857 hasta el 2026-12-26).
+      proporcion: (() => {
+        const m = (window as unknown as { __asciiGL: Record<string, unknown> }).__asciiGL;
+        const [, , rw, rh] = (m.srcRect as () => number[]).call(m);
+        const s = m.video as HTMLImageElement & HTMLVideoElement;
+        const [iw, ih] = m.isVideo ? (m.srcSize as number[]) : [s.naturalWidth, s.naturalHeight];
+        const n = (k: string): number => m[k] as number;
+        return (n('cols') * n('cw')) / (n('rows') * n('ch')) / ((rw! * iw!) / (rh! * ih!));
+      })(),
     };
   });
   const vertical = h > w;
@@ -163,6 +173,11 @@ async function caso(browser: Browser, url: string, w: number, h: number, foto: b
   const ui = [...g.texto, ...g.botones, ...g.clientes];
   const slug = `${w}x${h}${foto ? '-foto' : ''}`;
   check('fuente esperada', g.fuente === (foto ? 'foto' : 'video'), g.fuente);
+  check(
+    'el jaguar no sale deformado',
+    Math.abs(g.proporcion - 1) < 0.01,
+    `ancho ×${g.proporcion.toFixed(3)}`,
+  );
   check('sin desborde horizontal', g.ancho <= w, `${g.ancho} px`);
 
   const [hx0, hy0, hx1, hy1] = g.hint;

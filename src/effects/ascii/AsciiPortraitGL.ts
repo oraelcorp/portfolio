@@ -141,6 +141,8 @@ export interface AsciiGLOptions {
   fallbackSrc?: string;
   /** Encuadre de la foto de respaldo: el de `zoom`/`focus` está calculado para el recorte del vídeo. */
   fallbackFrame?: { zoom: number; focus: { x: number; y: number } };
+  /** Entra directamente la foto de respaldo, sin intentar el vídeo: para poder verla en cualquier teléfono. */
+  forceFallback?: boolean;
   /**
    * Filtro de la textura del atlas de glifos. Existe para poder MEDIR la sospecha de que el
    * bilineal difumina los caracteres (checkpoint A) en vez de discutirla: `?glatlas=nearest`.
@@ -1070,6 +1072,7 @@ export class AsciiPortraitGL implements Module {
       onModeChange: () => {},
       fallbackSrc: '',
       fallbackFrame: { zoom: 1, focus: { x: 0.5, y: 0.5 } },
+      forceFallback: false,
       ...options,
     };
 
@@ -1228,6 +1231,10 @@ export class AsciiPortraitGL implements Module {
    * cuanto dé un fotograma se vuelve a él (`volverAlVideo`).
    */
   private async arrancarVideo(v: HTMLVideoElement): Promise<void> {
+    if (this.opts.forceFallback && this.opts.fallbackSrc) {
+      await this.usarFoto('forzada con ?glrespaldo');
+      return;
+    }
     this.ponerEtapa('esperando loadedmetadata (fuera del DOM)');
     const meta = await esperarEvento(v, 'loadedmetadata', () => v.readyState >= 1, ARRANQUE_TOPE_MS);
     if (meta && v.videoWidth > 0) this.srcSize = [v.videoWidth, v.videoHeight];
@@ -1556,7 +1563,7 @@ export class AsciiPortraitGL implements Module {
           : (this.video as HTMLImageElement).naturalWidth)) ||
       1;
     const vh =
-      (this.srcSize?.[1] ??
+      (tam?.[1] ??
         (this.isVideo
           ? (this.video as HTMLVideoElement).videoHeight
           : (this.video as HTMLImageElement).naturalHeight)) ||
