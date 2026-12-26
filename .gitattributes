@@ -1,0 +1,3 @@
+# Fin de línea LF en todas las máquinas: con core.autocrlf=true Windows saca los archivos en CRLF
+# y prettier (npm run lint) los rechaza. Los binarios los detecta git solo.
+* text=auto eol=lf
