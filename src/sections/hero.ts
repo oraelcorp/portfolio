@@ -128,11 +128,11 @@ export function initAscii(ready: Promise<void>): Module {
         src: q.has('glphoto') ? SRC : SRC_VIDEO,
         // Respaldo si el vídeo no da fotogramas (Fase 4b de exp-aktiv): en el iPhone de Javier el
         // hero salía VACÍO. Con `play()` rechazado (bajo consumo de iOS) entra al momento; sin
-        // fotogramas, a los 3 s; y se vuelve al vídeo en cuanto los dé. Encuadre de la foto: el
-        // de antes de la Fase 8, sin zoom y centrado — el zoom 1.2 con foco abajo a la izquierda
-        // está calculado para el recorte del vídeo.
+        // fotogramas, a los 3 s; y se vuelve al vídeo en cuanto los dé. Encuadre de la foto
+        // decidido por Javier (2026-12-26): pone su cabeza en 0.36–0.70 del alto del canvas, casi
+        // donde la del vídeo, así que tampoco cae bajo el texto en móvil.
         fallbackSrc: SRC,
-        fallbackFrame: { zoom: 1, focus: { x: 0.5, y: 0.5 } },
+        fallbackFrame: { zoom: 1.4, focus: { x: 0.3, y: 0 } },
         // Por defecto, la RAMPA DE 11 TONOS de Javier (checkpoint B): sustituye tanto al RGB
         // literal de la foto como a las bandas derivadas de Otsu. Las otras siguen accesibles
         // por URL para poder comparar: `?glpal=poster|bands|ramp|photo`.
