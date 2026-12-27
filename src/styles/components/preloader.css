@@ -21,6 +21,18 @@
     display: none;
   }
 
+  /* Ver `calentarDestello` en preloader.ts. El `transform` raro es a propósito: el navegador alinea las
+     cajas a la rejilla de píxeles, y alineada usa otro shader y no se adelanta nada. Un `left` con
+     decimales no basta (probado: acierta o no según el ancho de la letra). */
+  .preloader__calentar {
+    position: absolute;
+    inset-block-start: 10px;
+    inset-inline-start: 10px;
+    font-size: 12px;
+    opacity: 0.01;
+    transform: translate(0.37px, 0.37px) scale(1.037);
+  }
+
   .preloader__track {
     position: relative;
     inline-size: 70px;

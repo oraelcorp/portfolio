@@ -87,3 +87,13 @@ Mismo recorrido de cursor en las cuatro páginas (`recon-pastilla`, `recon/pasti
 - **ABIERTO · tirón del menú en frío:** en un navegador recién abierto, a 1440, la página se congela 209–229 ms al arrancar el menú (en todas las corridas; en caliente, no). Sin esconder el menú el parón se va a +0.9 s (181–188 ms), donde la referencia tiene 90–111 ms. Quitar el desenfoque no lo arregla. En móvil emulado cae a +0.56 s (188–195 ms). No se toca en el cierre.
 - **OBSERVACIÓN** — `check-gl-palette` da un RMS de 0.351 entre los dos motores, no los 0.0056 de septiembre. Sale idéntico en `main`.
 - Sin merge.
+
+### fix/paron-menu — el parón del menú en la primera carga (2026-12-26)
+
+- **Causa, vista en el perfil:** no es JavaScript, ni el vídeo, ni el retrato, ni el desenfoque del menú, ni las fuentes. Es la GPU compilando un shader: el del degradado del destello del texto de los botones (`.btn__text`), 243 ms en una sola tarea. Sin ese degradado, el parón no existe.
+- **Por qué a veces no salía:** es una carrera. Si al equipo le da tiempo a pintar el botón debajo de la capa, el shader ya está listo. La sonda fuerza el peor caso (botones sin pintar hasta que la capa se va).
+- **Arreglo:** `calentarDestello` en `preloader.ts` pinta una letra con el mismo degradado, casi transparente (2 de 255 de diferencia), mientras la capa tapa la pantalla. El shader se compila ahí. No se retrasa el primer pintado ni dura más el preloader.
+- **Trampa:** solo sirve si la letra queda desalineada de la rejilla de píxeles; alineada, Chrome usa otro shader. Con `left` decimal acertaba a veces; con un `transform`, siempre.
+- **Medido en frío, peor cuadro tras irse la capa** (`perfil-frio`): peor caso a 1440, antes 299–431 ms (6 corridas) → después 8–9 (6). Al 125 %, 8; al 150, 175 y 200 %, 63–83. Móvil emulado, 320–410 → 69–90. Referencia: 146–167.
+- **Precio:** el trabajo no desaparece, se mueve. Los cuadrados del preloader pueden dar un salto en la primera carga; ya lo daban cuando el botón se pintaba debajo.
+- **OBSERVACIÓN** — `check-phase8` falla a ratos con ventana: Chrome deja de repintarla (3 cuadros en vez de 361). Sin ventana pasa siempre. No es de este cambio.

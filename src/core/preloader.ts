@@ -67,6 +67,25 @@ async function assetsReady(): Promise<void> {
   await document.fonts.ready.catch(() => undefined);
 }
 
+/**
+ * Adelanta un trabajo de la GPU que congelaba la página al bajar el menú. El destello del texto de los
+ * botones (`.btn__text`) es un degradado, y la primera vez que se pinta uno desalineado de la rejilla de
+ * píxeles Chrome compila un shader de 230–400 ms (scripts/perfil-frio.ts). Se pinta aquí una letra con
+ * el mismo degradado, casi transparente, mientras la capa tapa la pantalla; se va con ella. Dos cuadros
+ * después de arrancar, para no retrasar el primer pintado.
+ */
+function calentarDestello(el: HTMLElement): void {
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      const s = document.createElement('span');
+      s.className = 'btn__text preloader__calentar';
+      s.ariaHidden = 'true';
+      s.textContent = 'O';
+      el.append(s);
+    }),
+  );
+}
+
 export interface Preloader extends Module {
   /**
    * Resuelve cuando el overlay ARRANCA su salida. El hero ya no cuelga de aquí sino de `done`
@@ -101,6 +120,7 @@ export function initPreloader(): Preloader {
   // El overlay ya viene visible del HTML (ver el script en línea de index.html): aquí solo
   // se marca que la carga está en curso, para el CSS que congela el scroll de fondo.
   document.documentElement.dataset.loading = 'true';
+  calentarDestello(el);
 
   const reduced = prefersReducedMotion();
   const blocks = [...el.querySelectorAll<HTMLElement>('[data-block]')];
