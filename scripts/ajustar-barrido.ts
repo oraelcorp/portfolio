@@ -21,11 +21,13 @@ import { RELOJ_LENTO } from './lib/video.ts';
 
 const REF = 'https://good-fella.com/';
 const PUERTO = 4293;
-const LENTO = 6;
+/** `RELOJ=1` mide a velocidad real, en archivos aparte: ver la nota de recon-hero-entrada. */
+const LENTO = Number(process.env.RELOJ ?? 6);
+const SUFIJO = LENTO === 6 ? '' : `-x${LENTO}`;
 const CORRIDAS = 3;
 const SOLO = process.env.SOLO ?? '';
-const F_REF = resolve('recon', 'barrido-curvas-ref.json');
-const F_NUESTRO = resolve('recon', 'barrido-curvas-nuestro.json');
+const F_REF = resolve('recon', `barrido-curvas-ref${SUFIJO}.json`);
+const F_NUESTRO = resolve('recon', `barrido-curvas-nuestro${SUFIJO}.json`);
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const L: string[] = [];
@@ -362,7 +364,7 @@ if (SOLO === 'lineas') {
     const nuestro = await grabarDosLineas(browser, preview.url);
     preview.stop();
     await browser.close();
-    say(`== DESFASE ENTRE LÍNEAS DE LOS h2 DE DOS LÍNEAS · reloj ×6, ${ANCHO} px ==`);
+    say(`== DESFASE ENTRE LÍNEAS DE LOS h2 DE DOS LÍNEAS · reloj ×${LENTO}, ${ANCHO} px ==`);
     for (const [nombre, g] of [
       ['referencia', ref as Record<string, Muestra[][]>],
       ['nuestro', nuestro],
@@ -375,9 +377,9 @@ if (SOLO === 'lineas') {
         );
       }
     const sufijo = `${ANCHO}${SIN_REF ? '-nuestro' : ''}`;
-    writeFileSync(resolve('recon', `barrido-lineas-h2-${sufijo}.txt`), L.join('\n'), 'utf8');
+    writeFileSync(resolve('recon', `barrido-lineas-h2-${sufijo}${SUFIJO}.txt`), L.join('\n'), 'utf8');
     writeFileSync(
-      resolve('recon', `barrido-lineas-h2-${sufijo}.json`),
+      resolve('recon', `barrido-lineas-h2-${sufijo}${SUFIJO}.json`),
       JSON.stringify({ ref, nuestro }),
       'utf8',
     );
@@ -417,7 +419,7 @@ try {
   const ref = JSON.parse(readFileSync(F_REF, 'utf8')) as Grabacion;
   const nuestro = JSON.parse(readFileSync(F_NUESTRO, 'utf8')) as Grabacion;
 
-  say('== AJUSTE DEL BARRIDO · reloj ×6, línea 0, 3 corridas por titular ==');
+  say(`== AJUSTE DEL BARRIDO · reloj ×${LENTO}, línea 0, ${CORRIDAS} corridas por titular ==`);
   say('   tiempos en ms de ANIMACIÓN, relativos al inicio ajustado de la entrada del acento');
   const aj = { h1: ajustarTitular(ref.h1), h2: ajustarTitular(ref.h2) };
   for (const k of ['h1', 'h2'] as const) {
@@ -489,10 +491,10 @@ try {
         .join('')}`,
     );
 
-  const salida = resolve('recon', `barrido-ajuste${SOLO === 'nuestro' ? '-despues' : ''}.txt`);
+  const salida = resolve('recon', `barrido-ajuste${SUFIJO}${SOLO === 'nuestro' ? '-despues' : ''}.txt`);
   writeFileSync(salida, L.join('\n'), 'utf8');
   writeFileSync(
-    resolve('recon', 'barrido-ajuste.json'),
+    resolve('recon', `barrido-ajuste${SUFIJO}.json`),
     JSON.stringify(
       {
         h1: { T: aj.h1.T, eases: aj.h1.eases, bez: aj.h1.bez },
@@ -503,7 +505,7 @@ try {
     ),
     'utf8',
   );
-  say(`Guardado en ${salida} y recon/barrido-ajuste.json`);
+  say(`Guardado en ${salida} y recon/barrido-ajuste${SUFIJO}.json`);
 } catch (e) {
   console.error('FATAL:', e);
   process.exitCode = 1;

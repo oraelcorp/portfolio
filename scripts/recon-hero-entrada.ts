@@ -3,6 +3,9 @@
 //   npm run verify -- recon-hero-entrada              → graba referencia + nuestro y analiza
 //   SOLO=nuestro npm run verify -- recon-hero-entrada → regraba solo el nuestro
 //   SOLO=analisis node scripts/recon-hero-entrada.ts  → solo el análisis, sobre los JSON guardados
+//   SOLO=ref … → graba solo la referencia · ANCHO=390 → móvil táctil emulado
+//   RELOJ=1 … → a VELOCIDAD REAL. Hace falta para todo lo que la referencia lance con un
+//     `setTimeout`, que el reloj lento no frena (así salió mal el hueco de 0.39 s).
 //
 // Se muestrea por rAF DESDE EL ARRANQUE DEL DOCUMENTO, con el reloj ×6:
 //   · `RELOJ_LENTO` frena lo que corre en JS (GSAP, Lenis);
@@ -26,12 +29,14 @@ import { ajustarCurva, cruce, med, type Punto } from './lib/ajuste.ts';
 
 const REF = 'https://good-fella.com/';
 const PUERTO = 4294;
-const LENTO = 6;
+const LENTO = Number(process.env.RELOJ ?? 6);
+const ANCHO = Number(process.env.ANCHO ?? 1440);
+const SUFIJO = `${LENTO === 6 ? '' : `-x${LENTO}`}${ANCHO === 1440 ? '' : `-${ANCHO}`}`;
 const CORRIDAS = 3;
 /** Cuánto se graba tras el arranque del acento del H1, en tiempo de animación. */
 const TRAS_H1_MS = 4000;
 const SOLO = process.env.SOLO ?? '';
-const F = (q: string): string => resolve('recon', `hero-entrada-${q}.json`);
+const F = (q: string): string => resolve('recon', `hero-entrada-${q}${SUFIJO}.json`);
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const L: string[] = [];
@@ -196,7 +201,11 @@ const SONDA = `(() => {
 async function grabar(browser: Browser, url: string): Promise<Corrida[]> {
   const out: Corrida[] = [];
   for (let c = 0; c < CORRIDAS; c++) {
-    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const ctx = await browser.newContext({
+      viewport: { width: ANCHO, height: ANCHO < 600 ? 844 : 900 },
+      isMobile: ANCHO < 600,
+      hasTouch: ANCHO < 600,
+    });
     const page = await ctx.newPage();
     const cdp = await ctx.newCDPSession(page);
     await cdp.send('Animation.enable');
@@ -467,27 +476,33 @@ try {
       .launch({ channel: 'chrome', headless: false })
       .catch(() => chromium.launch({ headless: false }));
     if (SOLO !== 'nuestro') writeFileSync(F('ref'), JSON.stringify(await grabar(browser, REF)), 'utf8');
-    const preview = startPreview(PUERTO);
-    for (let i = 0; i < 60; i++) {
-      try {
-        if ((await fetch(preview.url)).ok) break;
-      } catch {
-        /* aún no */
+    if (SOLO !== 'ref') {
+      const preview = startPreview(PUERTO);
+      for (let i = 0; i < 60; i++) {
+        try {
+          if ((await fetch(preview.url)).ok) break;
+        } catch {
+          /* aún no */
+        }
+        await sleep(400);
       }
-      await sleep(400);
+      writeFileSync(F('nuestro'), JSON.stringify(await grabar(browser, preview.url)), 'utf8');
+      preview.stop();
     }
-    writeFileSync(F('nuestro'), JSON.stringify(await grabar(browser, preview.url)), 'utf8');
-    preview.stop();
-    await browser.close();
+    void browser.close();
   }
-  if (!existsSync(F('ref')) || !existsSync(F('nuestro'))) throw new Error('faltan las grabaciones');
+  if (!existsSync(F('ref')) || (SOLO !== 'ref' && !existsSync(F('nuestro'))))
+    throw new Error('faltan las grabaciones');
 
-  say('== ENTRADA DEL HERO · reloj ×6 (JS y CSS) · tiempos en ms de ANIMACIÓN ==');
+  say(`== ENTRADA DEL HERO · reloj ×${LENTO} (JS y CSS) · ancho ${ANCHO} · tiempos en ms de ANIMACIÓN ==`);
   say('   "inicio(H1)": respecto al inicio ajustado de la barra de acento de la línea 0 del H1');
   informe('REFERENCIA', JSON.parse(readFileSync(F('ref'), 'utf8')) as Corrida[]);
-  informe('NUESTRO', JSON.parse(readFileSync(F('nuestro'), 'utf8')) as Corrida[]);
+  if (SOLO !== 'ref') informe('NUESTRO', JSON.parse(readFileSync(F('nuestro'), 'utf8')) as Corrida[]);
 
-  const salida = resolve('recon', `hero-entrada${SOLO === 'nuestro' ? '-despues' : ''}.txt`);
+  const salida = resolve(
+    'recon',
+    `hero-entrada${SUFIJO}${SOLO === 'nuestro' ? '-despues' : SOLO === 'ref' ? '-ref' : ''}.txt`,
+  );
   writeFileSync(salida, L.join('\n'), 'utf8');
   say(`\nGuardado en ${salida}`);
 } catch (e) {
