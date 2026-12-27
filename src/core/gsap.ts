@@ -16,6 +16,8 @@ CustomEase.create('wipe', '0.83, 0, 0.17, 1');
 // Entrada muy suave para el titular del hero: arranca antes que "main" y frena más largo,
 // de modo que las letras se posan en vez de aterrizar.
 CustomEase.create('silk', '0.19, 1, 0.22, 1');
+// Aparición del menú tras el preloader: se pasa un ~10 % y vuelve, como en la referencia.
+CustomEase.create('outBack', '0.34, 1.56, 0.64, 1');
 
 gsap.defaults({ ease: 'main', duration: 0.8 });
 

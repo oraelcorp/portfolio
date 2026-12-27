@@ -4,6 +4,7 @@
 // encogimiento a partir de 80 px y auto-hide/reaparición según la dirección del scroll (§6.2 original).
 
 import { gsap, ScrollTrigger } from '../core/gsap.ts';
+import { TRAS_CAPA, type Preloader } from '../core/preloader.ts';
 import { prefersReducedMotion, type Module } from '../core/utils.ts';
 
 /** Punto del nav que decide el tema: su línea media. */
@@ -36,12 +37,31 @@ function initThemeSync(nav: HTMLElement): Module {
  * Encogimiento a los 80 px y auto-hide por dirección de scroll (§6.2).
  * El nav nunca se esconde con el menú abierto: dejaría el botón CLOSE fuera de alcance.
  */
-function initScrollBehavior(nav: HTMLElement): Module {
+function initScrollBehavior(nav: HTMLElement, preloader: Preloader): Module {
   if (prefersReducedMotion()) return { destroy() {} };
 
   const toggle = document.querySelector<HTMLElement>('[data-menu-toggle]');
   const setY = gsap.quickTo(nav, 'yPercent', { duration: 0.45, ease: 'main' });
   let hidden = false;
+
+  // Con preloader, el menú espera fuera de la pantalla mientras cae la capa y baja después. Medido en
+  // la referencia (scripts/recon-menu-onda.ts): 0.4 s, desde -100 % (-200 % por debajo de 64rem). Sin
+  // preloader (recargas) no hay caída que tapar y el menú está desde el principio.
+  // Se esconde dos cuadros después de EMPEZAR la caída, cuando el corte aún no descubre nada: así su
+  // primer pintado (~200-300 ms en frío) cae ahí, donde no se nota, y no congela su entrada.
+  let entrada: gsap.core.Tween | null = null;
+  if (document.querySelector('[data-preloader]')) {
+    void preloader.exiting.then(() => {
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          gsap.set(nav, { yPercent: window.matchMedia('(width < 64rem)').matches ? -200 : -100 });
+        }),
+      );
+    });
+    void preloader.done.then(() => {
+      entrada = gsap.to(nav, { yPercent: 0, duration: 0.4, ease: 'outBack', delay: TRAS_CAPA });
+    });
+  }
 
   const trigger = ScrollTrigger.create({
     start: 0,
@@ -55,6 +75,7 @@ function initScrollBehavior(nav: HTMLElement): Module {
 
       if (shouldHide !== hidden) {
         hidden = shouldHide;
+        entrada?.kill();
         setY(hidden ? -100 : 0);
       }
     },
@@ -70,11 +91,11 @@ function initScrollBehavior(nav: HTMLElement): Module {
   };
 }
 
-export function initNav(): Module {
+export function initNav(preloader: Preloader): Module {
   const nav = document.querySelector<HTMLElement>('[data-nav]');
   if (!nav) return { destroy() {} };
 
-  const modules: Module[] = [initThemeSync(nav), initScrollBehavior(nav)];
+  const modules: Module[] = [initThemeSync(nav), initScrollBehavior(nav, preloader)];
 
   return {
     destroy() {

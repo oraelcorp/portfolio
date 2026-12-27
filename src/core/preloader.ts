@@ -44,6 +44,12 @@ const EXIT = {
   contenidoDur: 0.28,
 } as const;
 
+/**
+ * Lo que la referencia espera, con la capa ya fuera, para lanzar el menú y la onda del retrato (y el H1
+ * en móvil), en segundos. Es un `setTimeout` de 0.25 más lo que tarda en reaccionar: medido a velocidad real en `scripts/recon-menu-onda.ts`.
+ */
+export const TRAS_CAPA = 0.27;
+
 /** Polígono de la capa para un progreso 0 → 1 de la salida. En %, así que vale al redimensionar. */
 function cutPath(p: number): string {
   return p <= 0.5

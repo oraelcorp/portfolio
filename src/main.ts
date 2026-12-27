@@ -4,7 +4,7 @@
 import './styles/index.css';
 import { initLenis, scrollToTarget } from './core/lenis.ts';
 import { initDiag } from './core/diag.ts';
-import { initPreloader } from './core/preloader.ts';
+import { initPreloader, TRAS_CAPA } from './core/preloader.ts';
 import { initNav } from './components/Nav.ts';
 import { initMenu } from './components/Menu.ts';
 import { initCtaButtons } from './components/CtaButton.ts';
@@ -62,11 +62,11 @@ function boot(): void {
     preloader,
     initLenis(),
     initAnchors(),
-    initNav(),
+    initNav(preloader),
     initMenu(),
     initCtaButtons(),
-    // El retrato espera a que el preloader salga del todo para su barrido (§6.3 punto 9)
-    initAscii(preloader.done),
+    // La onda del retrato arranca un poco después de irse la capa, como en la referencia (§6.3 punto 9)
+    initAscii(preloader.done.then(() => new Promise((ok) => setTimeout(ok, TRAS_CAPA * 1000)))),
     // El texto del hero entra DESPUÉS de que el overlay se haya ido, con el hueco medido en la
     // referencia (exp-aktiv, Fase 3): antes entraba mientras se iba y el overlay, del color de la
     // barra, tapaba el arranque del barrido.
