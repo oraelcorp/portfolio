@@ -66,13 +66,20 @@
 
   /* Los caracteres aún sin resolver se leen más tenues que los ya fijados, como en la
      referencia. ScrambleTextPlugin envuelve en .is-set el texto que ya llegó a su sitio,
-     pero deshace ese envoltorio al terminar: de ahí que el estado final se marque aparte. */
+     pero deshace ese envoltorio al terminar: de ahí que el estado final se marque aparte.
+     Con color y no con opacidad: la del padre se multiplica y dejaba tenues también las fijadas.
+     El ancho es el de la palabra entera (7 letras con su tracking de -0.02em): sin él, el texto se
+     recentraba con cada letra nueva; en la referencia crece desde la izquierda, quieto. */
   .preloader__scramble {
-    opacity: 0.45;
+    display: inline-block;
+    inline-size: calc(7ch - 0.14em);
+    white-space: nowrap;
+    text-align: start;
+    color: color-mix(in srgb, var(--accent-ink) 45%, transparent);
   }
 
   .preloader__scramble .is-set,
   .preloader__scramble[data-resolved] {
-    opacity: 1;
+    color: var(--accent-ink);
   }
 }

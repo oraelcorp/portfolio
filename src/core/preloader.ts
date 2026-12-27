@@ -1,8 +1,8 @@
 // src/core/preloader.ts — overlay de acento con los cuatro cuadrados que vuelcan + "LOADING"
 // y salida en "caída": un corte que gira sobre la esquina inferior izquierda. Fase 2; indicador
-// remedido frame a frame en la Fase 4; salida remedida en exp-preloader-pill, Fase 1.
-// La referencia NO usa contador 000→100 (diff.md §B2) ni bloques que se rellenan: cada cuadrado
-// gira 90° sobre su esquina inferior derecha hasta llenar la pista (§6.1, recon/spinner.json).
+// remedido en exp/cubitos (scripts/recon-cubitos.ts); salida remedida en exp-preloader-pill, Fase 1.
+// La referencia NO usa contador 000→100 (diff.md §B2) ni bloques que se rellenan: cada cubo sale de
+// encima del anterior y RUEDA 90° sobre la esquina inferior derecha de ese, hasta llenar la pista (§6.1).
 
 import { gsap } from './gsap.ts';
 import { prefersReducedMotion, type Module } from './utils.ts';
@@ -10,22 +10,16 @@ import { prefersReducedMotion, type Module } from './utils.ts';
 const SESSION_KEY = 'javier:preloaded';
 
 /** Medidas del indicador, tomadas de la referencia (§6.1). */
-const BLOCK = 16; // px — lado del cuadrado; el vuelco lo desplaza justo esto
-const STEP = 18; // px — hueco entre huecos: 16 de bloque + 2 de aire
-const TUMBLE = 0.49; // s — duración de un vuelco de 90°
-const STAGGER = 0.52; // s — cada cuánto arranca el siguiente
-const SCRAMBLE = 0.7; // s — lo que tarda "LOADING" en resolverse
-/**
- * El scramble no arranca a la vez que el primer vuelco: justo ahí el hilo principal está
- * ocupado terminando de cargar, y como `lagSmoothing(0)` hace que GSAP avance el tiempo real
- * perdido, el efecto se consumía en un salto. Medido: 4 estados visibles en vez de ~20.
- */
-const SCRAMBLE_AT = 0.35; // s
+const BLOCK = 16; // px — lado del cubo
+const GAP = 2; // px — aire entre cubos: lo único que avanza mientras vuelca
+const STEP = BLOCK + GAP;
+const TUMBLE = 0.5; // s — duración de un vuelco de 90°, con expo.inOut: a la vista son ~0.2 s
+const STAGGER = 0.376; // s — cada cuánto arranca el siguiente
+const SCRAMBLE = 0.8; // s — lo que tarda "LOADING" en resolverse; arranca con el primer cubo
+/** Capa vacía antes del primer cubo, como mínimo: si la carga va con tirones, se alarga. */
+const VACIO = 0.35; // s
 /** Mismo repertorio que la rampa del retrato ASCII, para que la textura sea la del sitio. */
 const SCRAMBLE_CHARS = '#%@8&0OZXYUJCLQ+-~:;/\\|1379ABDEF';
-
-/** Lo que dura la secuencia completa: el overlay no se va antes de terminarla. */
-const SEQUENCE = STAGGER * 3 + TUMBLE;
 
 /**
  * Salida, MEDIDA en la referencia (`scripts/recon-preloader-salida.ts` → recon/preloader-salida.txt).
@@ -67,23 +61,35 @@ async function assetsReady(): Promise<void> {
   await document.fonts.ready.catch(() => undefined);
 }
 
+const cuadro = (): Promise<number> => new Promise((r) => requestAnimationFrame(r));
+
 /**
  * Adelanta un trabajo de la GPU que congelaba la página al bajar el menú. El destello del texto de los
  * botones (`.btn__text`) es un degradado, y la primera vez que se pinta uno desalineado de la rejilla de
  * píxeles Chrome compila un shader de 230–400 ms (scripts/perfil-frio.ts). Se pinta aquí una letra con
- * el mismo degradado, casi transparente, mientras la capa tapa la pantalla; se va con ella. Dos cuadros
+ * el mismo degradado, casi transparente, mientras la capa está vacía; se va con ella. Dos cuadros
  * después de arrancar, para no retrasar el primer pintado.
+ * Resuelve cuando la página lleva ASIENTO ms sin tirones: así ese trabajo nunca cae en un vuelco.
  */
-function calentarDestello(el: HTMLElement): void {
-  requestAnimationFrame(() =>
-    requestAnimationFrame(() => {
-      const s = document.createElement('span');
-      s.className = 'btn__text preloader__calentar';
-      s.ariaHidden = 'true';
-      s.textContent = 'O';
-      el.append(s);
-    }),
-  );
+const ASIENTO = 120;
+const ASIENTO_MAX = 1500;
+async function calentarDestello(el: HTMLElement): Promise<void> {
+  await cuadro();
+  const inicio = await cuadro();
+  const s = document.createElement('span');
+  s.className = 'btn__text preloader__calentar';
+  s.ariaHidden = 'true';
+  s.textContent = 'O';
+  el.append(s);
+
+  let previo = inicio;
+  let tiron = inicio;
+  while (previo - tiron < ASIENTO || previo - inicio < VACIO * 1000) {
+    const t = await cuadro();
+    if (t - previo > 40) tiron = t;
+    previo = t;
+    if (t - inicio > ASIENTO_MAX) return;
+  }
 }
 
 export interface Preloader extends Module {
@@ -120,7 +126,6 @@ export function initPreloader(): Preloader {
   // El overlay ya viene visible del HTML (ver el script en línea de index.html): aquí solo
   // se marca que la carga está en curso, para el CSS que congela el scroll de fondo.
   document.documentElement.dataset.loading = 'true';
-  calentarDestello(el);
 
   const reduced = prefersReducedMotion();
   const blocks = [...el.querySelectorAll<HTMLElement>('[data-block]')];
@@ -128,7 +133,8 @@ export function initPreloader(): Preloader {
   let tl: gsap.core.Timeline | null = null;
 
   const done = (async (): Promise<void> => {
-    const started = performance.now();
+    const asentada = calentarDestello(el);
+    let rodados: Promise<unknown> = new Promise((r) => setTimeout(r, 300));
 
     if (reduced) {
       // Estado final directo: la pista llena, sin vuelcos ni scramble.
@@ -138,20 +144,19 @@ export function initPreloader(): Preloader {
         label.dataset.resolved = '';
       }
     } else {
-      // Los cuatro cuadrados entran volcando desde fuera del borde izquierdo, uno tras otro.
-      // El giro de 90° sobre la esquina inferior derecha ya empuja el bloque 16px; la x lo
-      // lleva el resto del camino hasta su hueco (§6.1).
-      tl = gsap.timeline();
-      tl.to(blocks, {
-        rotate: 90,
-        x: (i: number) => STEP * i - BLOCK,
-        duration: TUMBLE,
-        ease: 'power3.inOut',
-        stagger: STAGGER,
+      await asentada;
+      // Cada cubo aparece justo encima del anterior, que lo tapa, y vuelca sobre su esquina: el pivote
+      // es la inferior derecha de los dos. El primero sale de detrás del borde izquierdo de la pista.
+      const rodar = gsap.timeline();
+      tl = rodar;
+      blocks.forEach((b, i) => {
+        const x = STEP * i - BLOCK;
+        if (i > 0) rodar.set(b, { x: x - GAP }, i * STAGGER);
+        rodar.to(b, { rotate: 90, x, duration: TUMBLE, ease: 'expo.inOut' }, i * STAGGER);
       });
 
       if (label) {
-        tl.to(
+        rodar.to(
           label,
           {
             duration: SCRAMBLE,
@@ -166,19 +171,16 @@ export function initPreloader(): Preloader {
               label.dataset.resolved = '';
             },
           },
-          SCRAMBLE_AT,
+          0,
         );
       }
+      rodados = new Promise((r) => rodar.eventCallback('onComplete', r));
     }
 
     await assetsReady();
 
     // El overlay nunca se va a media secuencia: espera a que los cuatro hayan aterrizado.
-    const floor = reduced ? 0.3 : SEQUENCE;
-    const elapsed = (performance.now() - started) / 1000;
-    if (elapsed < floor) {
-      await new Promise((r) => setTimeout(r, (floor - elapsed) * 1000));
-    }
+    await rodados;
 
     tl?.kill();
     tl = null;

@@ -97,3 +97,28 @@ Mismo recorrido de cursor en las cuatro páginas (`recon-pastilla`, `recon/pasti
 - **Medido en frío, peor cuadro tras irse la capa** (`perfil-frio`): peor caso a 1440, antes 299–431 ms (6 corridas) → después 8–9 (6). Al 125 %, 8; al 150, 175 y 200 %, 63–83. Móvil emulado, 320–410 → 69–90. Referencia: 146–167.
 - **Precio:** el trabajo no desaparece, se mueve. Los cuadrados del preloader pueden dar un salto en la primera carga; ya lo daban cuando el botón se pintaba debajo.
 - **OBSERVACIÓN** — `check-phase8` falla a ratos con ventana: Chrome deja de repintarla (3 cuadros en vez de 361). Sin ventana pasa siempre. No es de este cambio.
+
+### exp/cubitos — los cubitos del preloader ruedan (2026-12-27)
+
+MEDIDO con `recon-cubitos` (7 corridas de la referencia, en frío y en caliente; reloj ×8 para los centros):
+
+|                               | Referencia                                      | Antes                              | Ahora                    |
+| ----------------------------- | ----------------------------------------------- | ---------------------------------- | ------------------------ |
+| De dónde sale el cubo 2, 3, 4 | encima del anterior                             | del borde izquierdo, deslizándose  | encima del anterior      |
+| Pivote                        | esquina inferior derecha del anterior           | esquina del propio cubo, en marcha | como la referencia       |
+| Avance mientras gira          | 2 px                                            | 18 / 36 / 54 px                    | 2 px                     |
+| Giro y curva                  | 90°, 0.5 s `expo.inOut` (a la vista, ~0.2 s)    | 90°, 0.49 s `power3.inOut`         | como la referencia       |
+| Un vuelco cada                | 0.376 s                                         | 0.52 s                             | 0.376 s                  |
+| "LOADING"                     | con el primer cubo, desde la izquierda, ~0.77 s | 0.35 s después, recentrándose      | como la referencia       |
+| Del primer giro a la caída    | 1.63 s                                          | 2.12 s                             | 1.63 s                   |
+| Capa vacía hasta el giro      | 0.16–0.44 s                                     | ninguna                            | 0.24–0.68 s (escritorio) |
+
+- **Lo raro era el desplazamiento:** cada cubo cruzaba la pista girando en lugar de rodar. Los centros de los cuatro vuelcos caen ahora a ≤2 ms de los de la referencia.
+- **Las pausas irregulares del vídeo no son del diseño:** el ritmo es fijo; lo irregular son los tirones de su carga (cuadros de hasta 181 ms en los dos primeros cubos). No se copian.
+- **Los ~0.65 s vacíos** son la espera más el principio del giro, tan lento que aún no se ve.
+- **Shader del destello:** se compila con la capa vacía, y el primer cubo espera a que la página lleve 120 ms sin tirones (tope 1.5 s). En frío, el cuadro más largo dentro de un vuelco: 21 ms en 13 de 14 cargas de escritorio (42 en la otra, al arrancar el primer cubo, cuando apenas gira) y 28 en móvil emulado (7). Con la CPU a un cuarto, 43 ms en 1 de 3.
+- **El menú sigue sin parón** (`perfil-frio`): 8–14 ms a 1440, 42–49 en móvil.
+- **Rótulo:** las letras fijadas salían tenues porque la opacidad del contenedor se multiplicaba; ahora oscuras. Las que bailan se ven más que en la referencia, donde casi no se distinguen del fondo.
+- **Precio:** en frío la capa dura 2.7–3.2 s; antes del cambio, ~2.2. La referencia, 2.6–2.8.
+- Vídeos y cuadros en `screenshots/cubitos/` (la espera vacía va fija a 0.5 s en los dos). En verde: lint, `check-phase2`, `4` y `8`, `check-cta`, `check-jaguar-entrada`, `check-touch`, `check-preloader`, `audit-a11y` y contraste.
+- Sin merge.
