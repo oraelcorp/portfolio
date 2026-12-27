@@ -48,3 +48,24 @@ Empieza por la FASE 0.
 - **2026-12-26 · Prueba de Javier en su iPhone** — carga bien, la capa cae sin tirones, el jaguar entra una sola vez y TAP FOR COLOR funciona.
 - **2026-12-26 · Menú oculto en la caída y onda con retraso (decisión de Javier)** — MEDIDO a velocidad real (`recon-menu-onda`, 3 corridas por tamaño): en la referencia el menú arranca **270 ms** después de irse la capa y la onda **278 ms**, **igual a 1440 que a 390**. Corrige la observación anterior: los ~0.6 s de escritorio eran una deducción del código y no se cumplen. Menú: 0.4 s con `cubic-bezier(.34, 1.56, .64, 1)` (se pasa un 10 % y vuelve), desde -100 % y, por debajo de 64rem, -200 %. APLICADO: nuestro menú 264 ms y onda 272 ms en los dos tamaños; el H1 no se mueve. Suites: `check-phase2` 33/33 · `check-phase4` 21/21 · `audit-a11y` 22/22 · `check-phase8`, `check-jaguar-entrada`, `check-arranque-movil` OK · `check-toque-retrato` falló una vez corriendo en paralelo (2 puntos de 1687) y pasó 3/3 en solitario.
 - **OBSERVACIÓN** — en móvil emulado y con la GPU en frío, el primer pintado de los botones cuesta 320–400 ms (a +0.56 s). Ya estaba antes, la referencia tiene 127–152 ms en el mismo punto, y en el iPhone no se ha notado. No se toca.
+
+### Fase 2 — medición y probador (2026-12-26)
+
+Mismo recorrido de cursor en las cuatro páginas (`recon-pastilla`, `recon/pastilla.txt`). Donde hay dos cifras: 60 Hz / 144 Hz.
+
+|                        | Referencia                                                     | A            | B (la nuestra)                             | C                       |
+| ---------------------- | -------------------------------------------------------------- | ------------ | ------------------------------------------ | ----------------------- |
+| Seguimiento            | 0.7 s `expo.out`                                               | igual        | 0.32 s `power2`, reapuntado en cada cuadro | igual que la referencia |
+| Retraso lento / rápido | 23 / 122 px                                                    | 23 / 122 px  | 28 / 145 px                                | 23 / 123 px             |
+| Inclinación rápida     | 14.9° / 7.2°                                                   | 14.9° / 7.2° | 14.9° / 14.8°                              | 14.9° / 7.2°            |
+| Estirado por velocidad | no                                                             | no           | ×1.29 / ×1.11                              | no                      |
+| Aparece                | en el borde; escala 0 → 1, 0.35 s `back.out(1.7)`, sin fundido | igual        | genie, se ve desde ~40 px antes            | genie, igual que B      |
+| Desaparece             | escala a 0, 0.25 s `power2.inOut`                              | igual        | se pliega en ~0.3 s                        | igual que B             |
+| Entre proyectos        | texto igual; encoge y vuelve a salir                           | igual        | baja al 56 %                               | baja al 56 %            |
+| Caja y desfase         | 111.6×28.6, centrada, 11.4 px encima                           | igual        | igual                                      | igual                   |
+
+- La (a) calca a la referencia cuadro a cuadro: 0.7 px de posición, 0.01° de giro, tamaño idéntico.
+- **La inclinación de la referencia va por cuadro, no por tiempo:** a 60 Hz inclina el doble que a 144. El probador (a y c) lo copia tal cual, para que en la misma pantalla se vea igual que su sitio. Si gana (a) o (c), falta decidir si se fija para que sea igual en todas las pantallas.
+- Cadencia real a 144 Hz (`recon/pastilla-fps.txt`): 143 cuadros/s en a, b y c, ninguno por debajo de 60/s, 6 layouts en 6 s (la referencia, 164).
+- Probador: `?pill=a|b|c#work` (`src/sections/probadorPastilla.ts`, TEMPORAL). Sin parámetro el sitio no cambia. `check-work` 20/20 · `check-touch` 6/6. Vídeos y cuadros en `screenshots/pastilla/`.
+- **PENDIENTE: que Javier elija variante.** Decisión de Javier para la Fase 3: volver a grabar los vídeos lado a lado con todos los cambios.

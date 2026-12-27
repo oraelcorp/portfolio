@@ -10,6 +10,12 @@
 
 import { gsap, ScrollTrigger } from '../core/gsap.ts';
 import { isTouch, prefersReducedMotion, type Module } from '../core/utils.ts';
+import {
+  pastillaReferencia,
+  seguidorReferencia,
+  selectorPastilla,
+  variantePastilla,
+} from './probadorPastilla.ts';
 
 /** Parte lineal de una transformación 2D, en el orden de `matrix(a, b, c, d, …)` de CSS. */
 interface Mat {
@@ -196,8 +202,30 @@ export function initWork(): Module {
   const follower = document.querySelector<HTMLElement>('[data-work-follower]');
   const pill = follower?.querySelector<HTMLElement>('.work__pill') ?? null;
 
-  if (follower && pill && !reduced && !isTouch()) {
+  // TEMPORAL (exp-preloader-pill, Fase 2): `?pill=a|b|c` compara variantes. Sin parámetro, la `b`.
+  const variante = variantePastilla();
+  modules.push(selectorPastilla(variante));
+
+  if (follower && pill && !reduced && !isTouch() && variante === 'a') {
     follower.dataset.ready = '';
+    const figuras = previews
+      .map((p) => p.querySelector<HTMLElement>('.work__figure'))
+      .filter((f): f is HTMLElement => f !== null);
+    const ref = pastillaReferencia(follower, pill, figuras);
+    const st = ScrollTrigger.create({
+      trigger: previews[0]?.closest('[data-section]') ?? document.body,
+      start: 'top bottom',
+      end: 'bottom top',
+      onToggle: (self) => ref.activar(self.isActive),
+    });
+    modules.push(ref, {
+      destroy() {
+        st.kill();
+      },
+    });
+  } else if (follower && pill && !reduced && !isTouch()) {
+    follower.dataset.ready = '';
+    const refSeg = variante === 'c' ? seguidorReferencia(follower) : null;
     // El transform de la pill se escribe entero a mano, sin pasar por GSAP: el genie es una
     // matriz completa (escala sobre un eje arbitrario) y `scaleX`/`scaleY` no pueden
     // expresarla sin dejar el cartel girado. Mezclar escrituras crudas con la caché de
@@ -259,7 +287,8 @@ export function initWork(): Module {
         // Primera posición conocida: colocar sin viaje, para que no cruce la pantalla.
         seen = true;
         gsap.set(follower, { x: mx, y: my });
-      }
+        refSeg?.colocar(mx, my);
+      } else refSeg?.mover(mx, my);
     };
 
     /** Suavizado independiente de los fps: la pantalla puede ir a 48 Hz o a 120. */
@@ -268,8 +297,10 @@ export function initWork(): Module {
 
     const frame = (_t: number, dt: number): void => {
       if (!seen) return;
-      toX(mx);
-      toY(my);
+      if (!refSeg) {
+        toX(mx);
+        toY(my);
+      }
 
       const fx = gsap.getProperty(follower, 'x') as number;
       const fy = gsap.getProperty(follower, 'y') as number;
@@ -282,7 +313,9 @@ export function initWork(): Module {
 
       // El cartel se balancea según lo que le falta por alcanzar en horizontal: es lo que
       // hace un objeto colgado del cursor, y es el modelo que ajusta la referencia.
-      rot = smooth(rot, gsap.utils.clamp(-SWING_MAX, SWING_MAX, (mx - fx) * SWING_PER_PX), 90, dt);
+      rot = refSeg
+        ? refSeg.cuadro(unfold > 0.02)
+        : smooth(rot, gsap.utils.clamp(-SWING_MAX, SWING_MAX, (mx - fx) * SWING_PER_PX), 90, dt);
 
       // Aparece progresivamente al acercarse, así entra en la figura ya en marcha en vez
       // de materializarse en el borde.
@@ -337,7 +370,9 @@ export function initWork(): Module {
       const vlen = Math.hypot(vx, vy);
       const stretch = gsap.utils.clamp(0, GENIE_MAX, vlen * GENIE_PER_PX);
       const velM =
-        vlen > 0.5 ? axisScale(Math.atan2(vy, vx), 1 + stretch, 1 - stretch * SQUASH_RATIO) : IDENTITY;
+        !refSeg && vlen > 0.5
+          ? axisScale(Math.atan2(vy, vx), 1 + stretch, 1 - stretch * SQUASH_RATIO)
+          : IDENTITY;
 
       // El balanceo va por fuera: deforma primero y el conjunto entero se columpia.
       paint(mul(rotation((rot * Math.PI) / 180), mul(unfoldM, velM)), unfold);
