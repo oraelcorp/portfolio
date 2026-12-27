@@ -1195,6 +1195,10 @@ export class AsciiPortraitGL implements Module {
       this.canvas.addEventListener('click', this.onTap);
       this.canvas.style.cursor = 'pointer';
     }
+    // Nada a la vista hasta que `reveal()` lance la onda: si no, el jaguar se veía entero mientras
+    // caía el preloader, desaparecía y volvía a entrar. El pie no lleva onda (`interactive: false`) y
+    // con reduced-motion no hay animación: los dos salen completos desde el principio.
+    if (this.opts.interactive && !this.reduced) this.revealR = -1e6;
     this.canvas.dataset.glMode = 'ascii';
     this.ready = true;
     this.canvas.dataset.glReady = '1';
@@ -2071,6 +2075,11 @@ export class AsciiPortraitGL implements Module {
     // solo porque en aquella corrida ganó `init()`. Se aplaza hasta tener rejilla.
     if (!this.ready) {
       this.pendingReveal = duration;
+      return;
+    }
+    if (this.reduced) {
+      this.canvas.dataset.glReveal = '1.000';
+      this.revelado = true;
       return;
     }
     const t0 = performance.now();
