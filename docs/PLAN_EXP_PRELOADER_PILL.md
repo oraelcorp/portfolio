@@ -68,4 +68,8 @@ Mismo recorrido de cursor en las cuatro páginas (`recon-pastilla`, `recon/pasti
 - **La inclinación de la referencia va por cuadro, no por tiempo:** a 60 Hz inclina el doble que a 144. El probador (a y c) lo copia tal cual, para que en la misma pantalla se vea igual que su sitio. Si gana (a) o (c), falta decidir si se fija para que sea igual en todas las pantallas.
 - Cadencia real a 144 Hz (`recon/pastilla-fps.txt`): 143 cuadros/s en a, b y c, ninguno por debajo de 60/s, 6 layouts en 6 s (la referencia, 164).
 - Probador: `?pill=a|b|c#work` (`src/sections/probadorPastilla.ts`, TEMPORAL). Sin parámetro el sitio no cambia. `check-work` 20/20 · `check-touch` 6/6. Vídeos y cuadros en `screenshots/pastilla/`.
-- **PENDIENTE: que Javier elija variante.** Decisión de Javier para la Fase 3: volver a grabar los vídeos lado a lado con todos los cambios.
+- **2026-12-26 · Javier elige la A.** Fijada en `work.ts`; borrados el probador y el genie. Frente a la referencia, cuadro a cuadro: 0.3 px de posición, 0.01° de giro, tamaño idéntico. 143 cuadros/s; 1 cuadro de 862 bajó de 60/s (la referencia, 6 de 804).
+- **Dos fallos del probador corregidos al fijarla:** al irse de la sección de golpe la pastilla podía quedarse pintada, y si el scroll traía la figura bajo el cursor quieto salía donde no era. `check-work` los comprueba (falla en los dos si se reintroducen).
+- Suites: `check-work` 19/19 (las 5 comprobaciones del genie, sustituidas) · `check-phase4` 21/21 · `check-touch` 6/6.
+- **ABIERTO (Javier):** la inclinación queda literal, por cuadro: 7.2° en su pantalla de 144 Hz y 14.9° en una de 60. Falta decidir si se iguala en todas.
+- Decisión de Javier para la Fase 3: volver a grabar los vídeos lado a lado con todos los cambios.

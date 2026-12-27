@@ -1,9 +1,9 @@
-// scripts/check-work.ts — comprueba el item 2: la pill acompaña al cursor desde fuera, no se
-// queda pegada al borde al salir y volver a entrar, y el marcador de pestañas cae con física.
+// scripts/check-work.ts — comprueba el item 2: la pastilla "VIEW PROJECT" sale y se va como en la
+// referencia, no se queda pegada al salir, y el marcador de pestañas cae con física.
 // Mide con la MISMA metodología que scripts/recon-work.ts sobre la referencia, para que las
 // cifras se puedan comparar: muestreo por rAF dentro de la página y ratón movido en tandas.
 
-import { chromium, type Page } from 'playwright';
+import { chromium } from 'playwright';
 import { startPreview } from './lib/preview.ts';
 import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -115,9 +115,7 @@ async function main(): Promise<void> {
             my,
             fx: Math.round(fm.e * 10) / 10,
             fy: Math.round(fm.f * 10) / 10,
-            // Descomposición polar: aísla la rotación real e ignora la deformación simétrica
-            // del genie. Con atan2(b, a) el estiramiento direccional se colaba como giro y
-            // el balanceo aparentaba 69° cuando el código lo acota a 16°.
+            // Descomposición polar: aísla la rotación aunque el cartel esté a medio crecer.
             rot: Math.round(Math.atan2(pm.b - pm.c, pm.a + pm.d) * (180 / Math.PI) * 100) / 100,
             op: Number(getComputedStyle(pill).opacity),
             sx: Math.round(Math.hypot(pm.a, pm.b) * 1000) / 1000,
@@ -131,7 +129,7 @@ async function main(): Promise<void> {
   });
 
   // --- Caja del cartel: debe coincidir con la medida en la referencia, no aproximarse.
-  // offsetWidth/Height y no getBoundingClientRect: el rect ya viene escalado por el genie.
+  // offsetWidth/Height y no getBoundingClientRect: el rect ya viene escalado por la entrada.
   const box = await page.evaluate(() => {
     const p = document.querySelector<HTMLElement>('.work__pill');
     if (!p) return null;
@@ -176,103 +174,19 @@ async function main(): Promise<void> {
     (window as unknown as { __k: { rec: boolean } }).__k.rec = true;
   });
 
-  /**
-   * Cuánto ocupa el cartel EN PANTALLA respecto a su caja sin transformar.
-   *
-   * `getBoundingClientRect` da la caja alineada a los ejes que el elemento ocupa ya deformado;
-   * `offsetWidth/Height` da la de origen. El cociente dice cómo se está tendiendo la cinta sin
-   * mirar la matriz: es la huella observable del efecto, no su implementación.
-   */
-  const ocupacion = async (pg: Page): Promise<{ rx: number; ry: number; op: number }> =>
-    pg.evaluate(() => {
-      const p = document.querySelector<HTMLElement>('.work__pill');
-      if (!p) return { rx: -1, ry: -1, op: -1 };
-      const r = p.getBoundingClientRect();
-      return {
-        rx: p.offsetWidth > 0 ? r.width / p.offsetWidth : -1,
-        ry: p.offsetHeight > 0 ? r.height / p.offsetHeight : -1,
-        op: Number(getComputedStyle(p).opacity),
-      };
-    });
-
-  /** Opacidad y escalas de la pill en este instante. */
-  const pillNow = async (): Promise<{ op: number; sx: number; sy: number }> =>
+  /** Tamaño aparente del cartel: 0 = no se ve, 1 = entero. */
+  const pillSize = async (): Promise<number> =>
     page.evaluate(() => {
       const p = document.querySelector<HTMLElement>('.work__pill');
-      if (!p) return { op: -1, sx: -1, sy: -1 };
+      if (!p) return -1;
       const m = new DOMMatrixReadOnly(getComputedStyle(p).transform);
-      // Con rotación, las escalas son las normas de las columnas de la matriz.
-      return {
-        op: Number(getComputedStyle(p).opacity),
-        sx: Math.round(Math.hypot(m.a, m.b) * 1000) / 1000,
-        sy: Math.round(Math.hypot(m.c, m.d) * 1000) / 1000,
-      };
+      return Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)) * Number(getComputedStyle(p).opacity);
     });
 
-  // A 120 px del borde ya NO debe verse: antes empezaba a los 140 y asomaba muy pronto.
-  await page.mouse.move(fig.x - 120, cy, { steps: 30 });
+  await page.mouse.move(fig.x - 12, cy, { steps: 40 }); // acercarse por fuera
   await sleep(400);
-  const far = await pillNow();
-  check('a 120 px del borde todavía no se ve', far.op < 0.03, `opacidad ${far.op.toFixed(2)}`);
-
-  await page.mouse.move(fig.x - 30, cy, { steps: 40 }); // acercarse por fuera
-  await sleep(300);
-  const near = await pillNow();
-  const izquierda = await ocupacion(page);
-  const approach = near.op;
-  // Genie: a medio desplegar las dos escalas tienen que ser MUY distintas entre sí.
-  check(
-    'a medio desplegar el cartel está achatado, no escalado por igual',
-    near.sy < near.sx * 0.85,
-    `viniendo de la IZQUIERDA: scaleX ${near.sx} · scaleY ${near.sy} → cinta horizontal`,
-  );
-
-  // --- LO DECISIVO: el eje del despliegue no es fijo. Viniendo desde ARRIBA, la cinta tiene
-  // que ser VERTICAL. Si el eje estuviera clavado en horizontal, saldría igual que arriba.
-  await page.mouse.move(20, 40, { steps: 25 }); // alejarse para replegar y reiniciar el origen
-  await sleep(900);
-  await page.mouse.move(cx, fig.y - 200, { steps: 20 });
-  await sleep(500);
-  await page.mouse.move(cx, fig.y - 26, { steps: 40 }); // bajar en vertical hacia la figura
-  await sleep(300);
-  const fromTop = await pillNow();
-  const arriba = await ocupacion(page);
-  check(
-    'viniendo desde ARRIBA la cinta se tiende en vertical, no en horizontal',
-    fromTop.sx < fromTop.sy * 0.85,
-    `scaleX ${fromTop.sx} · scaleY ${fromTop.sy} → cinta vertical`,
-  );
-
-  // --- Y en diagonal el eje queda girado: la matriz tiene términos cruzados no nulos.
-  await page.mouse.move(20, 40, { steps: 25 });
-  await sleep(900);
-  await page.mouse.move(fig.x - 190, fig.y - 190, { steps: 20 });
-  await sleep(500);
-  await page.mouse.move(fig.x - 26, fig.y - 26, { steps: 40 }); // entrar por la esquina
-  await sleep(300);
-  // Lo que hay que verificar es el RESULTADO —que el despliegue ocurre en el eje por el que se
-  // entra, y en diagonal ese eje queda girado—, no la TÉCNICA con la que se consigue. La versión
-  // anterior exigía que la matriz tuviera términos cruzados: si el genie se rehiciera con
-  // `clip-path` o con SVG y se viera exactamente igual, el check habría fallado sin motivo.
-  //
-  // La huella observable de un eje girado: la caja que el cartel OCUPA EN PANTALLA crece en los
-  // DOS ejes, porque una cinta tendida en diagonal no cabe en una caja estrecha. Se compara
-  // contra los dos casos puros: más alta que la entrada por la izquierda y más ancha que la
-  // entrada por arriba.
-  const diag = await ocupacion(page);
-  check(
-    'en diagonal el despliegue se tiende en el eje de la aproximación',
-    diag.ry > izquierda.ry * 1.15 && diag.rx > arriba.rx * 1.15,
-    `ocupa ${diag.rx.toFixed(2)}× de ancho y ${diag.ry.toFixed(2)}× de alto · por la izquierda ${izquierda.ry.toFixed(2)}× de alto · por arriba ${arriba.rx.toFixed(2)}× de ancho`,
-  );
-
-  // Volver a la izquierda para que el resto de la medición siga el trayecto comparable.
-  await page.mouse.move(20, 40, { steps: 25 });
-  await sleep(900);
-  await page.mouse.move(fig.x - 400, cy, { steps: 20 });
-  await sleep(400);
-  await page.mouse.move(fig.x - 30, cy, { steps: 40 });
-  await sleep(300);
+  const near = await pillSize();
+  check('a 12 px del borde, por fuera, todavía no se ve', near < 0.02, `tamaño ${near.toFixed(2)}`);
 
   await page.mouse.move(cx, cy, { steps: 40 }); // entrar
   await sleep(600);
@@ -301,20 +215,9 @@ async function main(): Promise<void> {
     (window as unknown as { __k: { rec: boolean } }).__k.rec = false;
   });
 
-  // Alejarse DE VERDAD: a la derecha el viewport se acaba en 1440 y el cursor quedaba a 31 px
-  // del borde de la figura, todavía dentro del margen de acercamiento.
   await page.mouse.move(20, 40, { steps: 30 });
   await sleep(900);
-  const away = await page.evaluate(() => {
-    const p = document.querySelector<HTMLElement>('.work__pill');
-    const f = document.querySelector<HTMLElement>('[data-work-follower]');
-    const m = f ? new DOMMatrixReadOnly(getComputedStyle(f).transform) : null;
-    return {
-      op: p ? Number(getComputedStyle(p).opacity) : -1,
-      x: m ? Math.round(m.e) : -1,
-      y: m ? Math.round(m.f) : -1,
-    };
-  });
+  const away = await pillSize();
 
   // --- EL BUG: salir y volver a entrar. La pill debe estar bajo el cursor, no en el borde.
   await page.evaluate(() => {
@@ -355,10 +258,20 @@ async function main(): Promise<void> {
     movedOutside > 10,
     `${movedOutside} posiciones distintas en ${out.length} frames fuera`,
   );
+  // Entrada: crece de 0 a 1 pasándose un poco (back.out) y sin deformarse en ningún momento.
+  const size = (f: Frame): number => Math.sqrt(f.sx * f.sy) * f.op;
+  const peak = Math.max(...frames.map(size));
+  const growing = frames.filter((f) => size(f) > 0.05 && size(f) < 0.95).length;
   check(
-    'y ya es visible al acercarse, antes de entrar',
-    approach > 0.05 && approach < 0.98,
-    `opacidad a 30 px del borde: ${approach.toFixed(2)}`,
+    'aparece creciendo, con un pequeño rebote',
+    growing >= 3 && peak > 1.03 && peak < 1.2,
+    `${growing} frames a medio crecer · máximo ${peak.toFixed(2)} (referencia 1.10)`,
+  );
+  const warp = Math.max(...frames.map((f) => Math.abs(f.sx - f.sy)));
+  check(
+    'ni al entrar ni al moverse se deforma',
+    warp < 0.02,
+    `mayor diferencia entre ejes ${warp.toFixed(3)}`,
   );
 
   const ins = frames.filter(inside);
@@ -374,38 +287,23 @@ async function main(): Promise<void> {
     `mediana ${med.toFixed(1)} px`,
   );
 
-  // El balanceo puro está acotado a 16° en el código. Lo que se mide aquí puede superarlo:
-  // combinar dos estiramientos sobre ejes distintos (despliegue y velocidad) introduce por sí
-  // mismo una componente de rotación, porque dos matrices simétricas no conmutan. Por eso este
-  // número NO es comparable con los 14.1° de la referencia, que no tiene genie: solo se
-  // comprueba que hay balanceo y que no se dispara.
+  // El tope es 35°, y el valor depende de los Hz: la referencia inclina por cuadro.
   const maxRot = Math.max(...frames.map((f) => Math.abs(f.rot)));
-  const settled = frames.filter((f) => f.op > 0.98 && Math.abs(f.sx - f.sy) < 0.05);
-  const pureSwing = Math.max(0, ...settled.map((f) => Math.abs(f.rot)));
   check(
-    'el cartel se balancea al moverse, sin dispararse',
-    maxRot > 4 && maxRot < 35,
-    `giro aparente máx ${maxRot.toFixed(1)}° · balanceo puro (sin deformar) ${pureSwing.toFixed(1)}° · tope del código 16°`,
+    'el cartel se inclina al moverse, sin dispararse',
+    maxRot > 1.5 && maxRot <= 35,
+    `giro máx ${maxRot.toFixed(1)}° · tope 35°`,
   );
 
-  // Genie en movimiento: al desplazarse en horizontal debe estirarse en X y comprimirse en Y.
-  const moving = frames.filter((f) => f.op > 0.9);
-  const maxRatio = Math.max(...moving.map((f) => f.sx / Math.max(0.01, f.sy)));
-  const flat = moving.find((f) => f.sx / Math.max(0.01, f.sy) === maxRatio);
-  check(
-    'al moverse se estira en el eje del movimiento y se comprime en el otro',
-    maxRatio > 1.25,
-    `mayor desproporción scaleX/scaleY: ${maxRatio.toFixed(2)} (sx ${flat?.sx} · sy ${flat?.sy})`,
-  );
-  // Y en reposo tiene que volver a ser un rectángulo sin deformar.
+  // En reposo, entero y derecho.
   const rest = frames[frames.length - 1];
   check(
-    'en reposo vuelve a su forma, sin deformación residual',
-    !!rest && Math.abs(rest.sx - 1) < 0.08 && Math.abs(rest.sy - 1) < 0.08,
-    `scaleX ${rest?.sx} · scaleY ${rest?.sy}`,
+    'en reposo queda entero y derecho',
+    !!rest && Math.abs(rest.sx - 1) < 0.02 && Math.abs(rest.sy - 1) < 0.02 && Math.abs(rest.rot) < 0.5,
+    `escala ${rest?.sx} × ${rest?.sy} · giro ${rest?.rot}°`,
   );
 
-  check('se desvanece al alejarse', away.op < 0.05, `opacidad lejos: ${away.op.toFixed(2)}`);
+  check('desaparece al salir', away < 0.02, `tamaño fuera: ${away.toFixed(2)}`);
 
   // El bug: al re-entrar debe estar junto al cursor, no clavada en el borde de la figura.
   const dist = Math.hypot(back.x - cx, back.y - (cy - 100));
@@ -413,6 +311,41 @@ async function main(): Promise<void> {
     'al salir y volver a entrar NO se queda pegada al borde',
     dist < 40 && back.op > 0.9,
     `pill a ${dist.toFixed(0)} px del cursor · opacidad ${back.op.toFixed(2)}`,
+  );
+
+  // --- Irse de la sección de golpe con la pastilla a la vista: no puede quedarse pintada.
+  const salto = async (y: number | null): Promise<void> => {
+    await page.evaluate((v) => {
+      const top = v ?? document.querySelector('[data-section="work"]')!.getBoundingClientRect().top + scrollY;
+      window.scrollTo({ top, behavior: 'instant' });
+    }, y);
+    await sleep(900);
+  };
+  const before = await pillSize();
+  await salto(0);
+  const stuck = await pillSize();
+  check(
+    'al irse de la sección de golpe no se queda en pantalla',
+    before > 0.9 && stuck < 0.02,
+    `tamaño antes ${before.toFixed(2)} · después ${stuck.toFixed(2)}`,
+  );
+
+  // --- Y volver con el cursor quieto: sale bajo el cursor, no donde se quedó ni en la esquina.
+  await page.mouse.move(cx + 120, cy + 60);
+  await sleep(200);
+  await salto(null);
+  const still = await page.evaluate(() => {
+    const m = new DOMMatrixReadOnly(
+      getComputedStyle(document.querySelector<HTMLElement>('[data-work-follower]')!).transform,
+    );
+    return { x: m.e, y: m.f };
+  });
+  const stillSize = await pillSize();
+  const off = Math.hypot(still.x - cx - 120, still.y - cy - 60);
+  check(
+    'si el scroll trae la figura bajo el cursor quieto, sale en su sitio',
+    stillSize > 0.9 && off < 2,
+    `tamaño ${stillSize.toFixed(2)} · a ${off.toFixed(1)} px del cursor`,
   );
 
   // ================== marcador de pestañas ==================

@@ -89,14 +89,12 @@ async function main(): Promise<void> {
     height: Math.min(560, 900),
   };
 
-  // --- Tiras del despliegue desde tres direcciones. El eje del genie no es fijo: es el vector
-  // desde donde el cartel estaba plegado hasta el cursor, así que cada dirección da una cinta
-  // orientada distinta. Se muestrea a las mismas distancias del borde en los tres casos.
+  // --- Tiras de la entrada desde tres direcciones: el cartel sale igual venga de donde venga. Se muestrea a las mismas distancias del borde en los tres casos.
   const DIST = [110, 70, 52, 36, 20, 6, -90];
 
   /** Un acercamiento en línea recta hacia el borde de la figura, con `ux,uy` unitario. */
   const approachRow = async (ux: number, uy: number, ex: number, ey: number): Promise<string> => {
-    // Replegar del todo y reiniciar el origen del genie antes de cada dirección.
+    // Salir del todo antes de cada dirección.
     await page.mouse.move(20, 30, { steps: 20 });
     await sleep(900);
     await page.mouse.move(ex - ux * 260, ey - uy * 260, { steps: 20 });
@@ -179,11 +177,11 @@ async function main(): Promise<void> {
     figcaption{padding-top:2px;text-align:center;color:#8a8a8a;white-space:pre-line;line-height:1.35;font-size:10px}
     p{color:#777;margin:6px 0 0}
   </style>
-  <h2>Genie · llegando por la IZQUIERDA → la cinta se tiende en horizontal</h2>
+  <h2>Llegando por la IZQUIERDA</h2>
   <div class="row">${rowLeft}</div>
-  <h2>Genie · llegando desde ARRIBA → la misma cinta, ahora vertical</h2>
+  <h2>Llegando desde ARRIBA</h2>
   <div class="row">${rowTop}</div>
-  <h2>Genie · llegando en DIAGONAL → el eje queda girado</h2>
+  <h2>Llegando en DIAGONAL</h2>
   <div class="row">${rowDiag}</div>
   <h2>Marcador de pestañas: cae al siguiente proyecto, tumba y rebota</h2>
   <div class="row4">${row2.join('')}</div>

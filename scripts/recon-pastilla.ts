@@ -1,12 +1,12 @@
-// scripts/recon-pastilla.ts — la pastilla "VIEW PROJECT" que sigue al cursor: referencia y las tres
-// variantes del probador (`?pill=a|b|c`). Experimento exp-preloader-pill, Fase 2.
+// scripts/recon-pastilla.ts — la pastilla "VIEW PROJECT" que sigue al cursor: la referencia y la
+// nuestra. Experimento exp-preloader-pill, Fase 2.
 //   npm run verify -- recon-pastilla            → mide todo (~1 min) → recon/pastilla.txt
 //   SOLO=fps node scripts/recon-pastilla.ts     → cadencia y layout a velocidad real, en serie
-//   SOLO=video node scripts/recon-pastilla.ts   → vídeo de los cuatro paneles, real y ×4
+//   SOLO=video node scripts/recon-pastilla.ts   → vídeo de los dos paneles, real y ×4
 //
 // Se avanza CUADRO A CUADRO con un reloj propio: la página solo pinta cuando la sonda lo pide, y en
 // cada cuadro el cursor (real, por CDP) está exactamente en el mismo punto del recorrido en las
-// cuatro páginas. El reloj lento no sirve aquí: la referencia inclina la pastilla POR CUADRO, y con
+// dos páginas. El reloj lento no sirve aquí: la referencia inclina la pastilla POR CUADRO, y con
 // más cuadros por segundo de animación la inclinación sale más pequeña. Por eso se mide a 60 y a 144 Hz.
 import { chromium, type Browser, type Page } from 'playwright';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -233,14 +233,12 @@ try {
   await new Promise((r) => setTimeout(r, 1200));
   const sitios: Array<[string, string]> = [
     ['referencia', REF],
-    ['a', `${pv.url}?pill=a`],
-    ['b', `${pv.url}?pill=b`],
-    ['c', `${pv.url}?pill=c`],
+    ['nuestro', pv.url],
   ];
   const b = await chromium.launch({ channel: 'chrome' }).catch(() => chromium.launch());
 
   if (SOLO === '' || SOLO === 'medir') {
-    // Con reloj propio la carga del equipo no cambia el resultado: las cuatro van a la vez.
+    // Con reloj propio la carga del equipo no cambia el resultado: las dos van a la vez.
     const todo = await Promise.all(
       sitios.map(async ([n, url]) => {
         const { page, z, cerrar } = await abrir(b, url);
@@ -332,7 +330,6 @@ try {
           c.style.cssText =
             'position:fixed;left:-9px;top:-9px;width:18px;height:18px;border:2px solid #fff;border-radius:50%;background:#0008;z-index:99999;pointer-events:none';
           document.body.append(c);
-          document.querySelector('[aria-label="Probador de la pastilla"]')?.remove();
           addEventListener(
             'mousemove',
             (e) => (c.style.transform = `translate(${e.clientX}px,${e.clientY}px)`),
@@ -354,7 +351,7 @@ try {
           cuadros.push(ruta);
         });
         await cerrar();
-        return { rotulo: n === 'referencia' ? 'REFERENCIA' : `${n.toUpperCase()} (?pill=${n})`, cuadros };
+        return { rotulo: n.toUpperCase(), cuadros };
       }),
     );
     for (const [nombre, k] of [
@@ -369,7 +366,7 @@ try {
           cuadros: k === 1 ? p.cuadros : p.cuadros.flatMap((c) => Array<string>(k).fill(c)),
         })),
         ruta,
-        330,
+        480,
       );
       say(`${nombre}: ${await comprobarWebm(b, ruta)}`);
     }

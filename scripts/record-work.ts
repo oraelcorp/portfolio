@@ -1,8 +1,8 @@
 // scripts/record-work.ts — graba un VÍDEO de la pill entrando desde cuatro direcciones
-// distintas, para poder juzgar el genie en movimiento (en fotogramas sueltos no se aprecia).
+// distintas, para poder juzgarla en movimiento (en fotogramas sueltos no se aprecia).
 // El puntero se mueve a ritmo humano, no con los `steps` instantáneos de Playwright, que
 // atraviesan la pantalla en dos frames y harían parecer un salto lo que es un barrido.
-// Salida en screenshots/work-genie.webm (gitignored).
+// Salida en screenshots/work-pastilla.webm (gitignored).
 
 import { chromium } from 'playwright';
 import type { Page } from 'playwright';
@@ -94,10 +94,9 @@ async function main(): Promise<void> {
 
   /** Un pase: alejarse para replegar, acercarse desde `from`, pasear dentro y salir. */
   const pass = async (fx: number, fy: number, tx: number, ty: number): Promise<void> => {
-    // Todos los desplazamientos son continuos: un salto de ratón no existe en uso real y
-    // además falsearía el origen desde el que se mide el eje del genie.
+    // Todos los desplazamientos son continuos: un salto de ratón no existe en uso real.
     await glide(page, far.x, far.y, 600);
-    await sleep(700); // que se repliegue del todo y se reinicie el origen del genie
+    await sleep(700); // que desaparezca del todo
     await glide(page, fx, fy, 700);
     await sleep(500);
     await glide(page, tx, ty, 1100); // el despliegue: lo que hay que mirar
@@ -108,13 +107,13 @@ async function main(): Promise<void> {
     await sleep(700);
   };
 
-  // Cuatro direcciones: el eje del genie tiene que seguir a cada una.
+  // Cuatro direcciones: tiene que salir igual por todas.
   await pass(fig.x - 300, cy, fig.x + 90, cy); // desde la izquierda
   await pass(cx, Math.max(4, fig.y - 260), cx, fig.y + 70); // desde arriba
   await pass(fig.x - 260, Math.max(4, fig.y - 240), fig.x + 80, fig.y + 70); // en diagonal
   await pass(fig.x + fig.w + 260, cy, fig.x + fig.w - 90, cy); // desde la derecha
 
-  // Y un barrido rápido dentro, para ver el balanceo y el estiramiento por velocidad.
+  // Y un barrido rápido dentro, para ver la inclinación.
   await glide(page, fig.x + fig.w - 90, cy, 600);
   await sleep(500);
   await glide(page, fig.x + 90, cy, 380);
@@ -126,13 +125,13 @@ async function main(): Promise<void> {
 
   const file = readdirSync(TMP).find((f) => f.endsWith('.webm'));
   if (!file) throw new Error('Playwright no dejó ningún .webm');
-  const dest = join(OUT, 'work-genie.webm');
+  const dest = join(OUT, 'work-pastilla.webm');
   rmSync(dest, { force: true });
   renameSync(join(TMP, file), dest);
   rmSync(TMP, { recursive: true, force: true });
 
   console.log(`errores de consola: ${errors.length === 0 ? 'ninguno' : errors.join(' | ')}`);
-  console.log('→ screenshots/work-genie.webm');
+  console.log('→ screenshots/work-pastilla.webm');
   preview.stop();
 }
 
