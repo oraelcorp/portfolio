@@ -105,14 +105,14 @@ async function testHeroIntro(browser: Browser): Promise<void> {
 
   // CAMBIO DE CONTRATO (exp-aktiv, Fase 3, a petición de Javier): antes el titular tenía que
   // moverse MIENTRAS se iba el overlay; como el overlay es del color de la barra, tapaba el
-  // arranque del barrido. La referencia deja un hueco MEDIDO de 0.39 s entre el overlay fuera y
-  // el arranque de la barra (`recon-hero-entrada.ts`). Este check detecta el cambio cuando la
+  // arranque del barrido. La referencia deja un hueco MEDIDO de 0.61 s entre el overlay fuera y
+  // el arranque de la barra (`recon-preloader-salida.ts`, a velocidad real). Este check detecta el cambio cuando la
   // escala pasa de 0.02 (≈90 ms tras el arranque, por el power3.inOut), así que lo esperado es
-  // ~480 ms; se acepta del hueco (por debajo sería volver a solaparse) a hueco + 250.
+  // ~690 ms; se acepta del hueco (por debajo sería volver a solaparse) a hueco + 250.
   const hueco = timeline.titleMovedAt - timeline.overlayGoneAt;
   check(
-    'el titular arranca tras el hueco medido después de que se vaya el overlay (0.39 s)',
-    timeline.titleMovedAt > 0 && timeline.overlayGoneAt > 0 && hueco >= 390 && hueco <= 640,
+    'el titular arranca tras el hueco medido después de que se vaya el overlay (0.61 s)',
+    timeline.titleMovedAt > 0 && timeline.overlayGoneAt > 0 && hueco >= 600 && hueco <= 850,
     `titular a ${Math.round(timeline.titleMovedAt)} ms · overlay fuera a ${Math.round(timeline.overlayGoneAt)} ms · diferencia ${Math.round(hueco)} ms`,
   );
 

@@ -12,8 +12,13 @@ import { splitReveal } from '../components/SplitReveal.ts';
 
 /** Tiempos medidos, en segundos. */
 const H = {
-  /** Del preloader fuera del todo al arranque de la barra de acento del H1. */
-  hueco: 0.39,
+  /**
+   * De la capa del preloader retirada al arranque de la barra de acento del H1. En la referencia es
+   * un `setTimeout` de 250 ms y, desde 48rem, 0.35 s más. En pantalla salen ~0.61 y ~0.26 s, allí y
+   * aquí, con lo que tarda en pintarse. El 0.39 anterior se midió a ×6, que no frena los temporizadores.
+   */
+  hueco: 0.6,
+  huecoMovil: 0.25,
   /** Desfase entre las dos líneas del H1 (Fase 2: 150.0 ms en 3 corridas). */
   h1Lineas: 0.15,
   /** Subtítulo: líneas en `.split-line-mask`, de translateY(100 %) a 0, SIN fundido. */
@@ -77,7 +82,8 @@ export function initHeroIntro(done: Promise<void>): Module {
   // fuente de respaldo la caja es otra.
   void Promise.all([done, document.fonts.ready]).then(() => {
     // Una sola línea de tiempo con el hueco medido como retardo: así todo cuelga del mismo cero.
-    tl = gsap.timeline({ delay: H.hueco });
+    const ancho = window.matchMedia('(width >= 48rem)').matches;
+    tl = gsap.timeline({ delay: ancho ? H.hueco : H.huecoMovil });
     tl.call(() => reveal.play(), undefined, 0).call(() => subReveal?.play(), undefined, H.sub);
     if (actions) tl.to(actions, { autoAlpha: 1, y: 0, duration: H.botonesDur, ease: EASE }, H.botones);
     tl.to(
