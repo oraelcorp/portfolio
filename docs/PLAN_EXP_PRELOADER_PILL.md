@@ -73,3 +73,17 @@ Mismo recorrido de cursor en las cuatro páginas (`recon-pastilla`, `recon/pasti
 - Suites: `check-work` 19/19 (las 5 comprobaciones del genie, sustituidas) · `check-phase4` 21/21 · `check-touch` 6/6.
 - **2026-12-26 · Inclinación igual en todas las pantallas (decisión de Javier)** — se calcula con el tiempo real entre cuadros, calibrada con lo que hace la referencia a 144 Hz, y con tope de 7° (antes 35°: a 144 Hz un tirón muy rápido llegaba a ~14°). MEDIDO (`SOLO=hz`): 6.96 / 6.93 / 6.94 / 6.94° a 30 / 60 / 90 / 144 Hz simulados, y a velocidad real 6.94° a 144 cuadros/s y 6.96° a 60. Desviación deliberada de la referencia.
 - Decisión de Javier para la Fase 3: volver a grabar los vídeos lado a lado con todos los cambios.
+
+### Fase 3 — cierre (2026-12-26)
+
+- **En verde:** lint · `check-phase8` · `check-phase2` 33/33 · `check-phase4` 21/21 · `check-work` 19/19 · `check-cta` 15/15 · `check-faq-scramble` 9/9 · `check-touch` 6/6 · `check-seo` 24/24 · `audit-a11y` 22/22 · contraste y responsive sin hallazgos · `check-jaguar-entrada`, `check-arranque-movil`, `check-toque-retrato`, `check-gl-tamano` · paridad, paleta y sangría, sueltas.
+- **ABIERTO · `verify -- all` no termina siempre en verde:** se para en `check-phase3` (Canvas 2D, el respaldo), en "el puntero aclara la zona que toca". Pide +5 % y sale entre +3.4 y +5.7: falla 3 de 4 aquí y 3 de 4 en `main`. El efecto está (el punto de control se mueve 0.2–0.5 %); lo que queda justo es el umbral. No se baja sin decidirlo.
+- **Tres sondas fallaban por la sonda, no por el sitio, y se corrigen:** `check-cta` medía el botón con el menú aún bajando; `check-toque-retrato` tocaba donde el jaguar ya no estaba (ahora congela el vídeo al elegir el punto); `check-gl-parity` pedía ffmpeg, que aquí no está, y abría WebGL en lugar del Canvas 2D.
+- **Lighthouse (3 corridas de cada):** 96 / 96 / 79 / 100 en la rama y en `main`. El 79 es por medir en HTTP local.
+- **Vídeos regrabados:** `screenshots/preloader-salida/` (1440 y 390, ahora hasta 3 s: caída, menú, H1 y jaguar) y `screenshots/pastilla/` (animada a 144 Hz, la pantalla de Javier). `record-hero` necesita ffmpeg: la entrada del hero se ve en los del preloader.
+- **Diff contra `main`:** en el sitio cambian 8 archivos (`preloader`, `Nav`, `gsap`, `main`, `heroIntro`, `AsciiPortraitGL`, `work.ts` y `work.css`). Ni contenido, ni assets, ni dependencias.
+- **Desviaciones de la referencia:** la inclinación de la pastilla (tope 7° y por tiempo real; la suya, 35° y por cuadro) · con reduced-motion la capa se funde sin caída · de la onda del retrato solo se iguala el arranque; forma y duración son las nuestras.
+- **Desviaciones del plan (gana la medida):** el corte no es una rotación con ease, sino un recorrido por los bordes · el hueco hasta el H1 no era 0.39 s sino 0.61 / 0.26 · el menú no tarda ~0.6 s en escritorio sino 0.27.
+- **ABIERTO · tirón del menú en frío:** en un navegador recién abierto, a 1440, la página se congela 209–229 ms al arrancar el menú (en todas las corridas; en caliente, no). Sin esconder el menú el parón se va a +0.9 s (181–188 ms), donde la referencia tiene 90–111 ms. Quitar el desenfoque no lo arregla. En móvil emulado cae a +0.56 s (188–195 ms). No se toca en el cierre.
+- **OBSERVACIÓN** — `check-gl-palette` da un RMS de 0.351 entre los dos motores, no los 0.0056 de septiembre. Sale idéntico en `main`.
+- Sin merge.

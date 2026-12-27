@@ -16,6 +16,7 @@ const check = (txt: string, ok: boolean, det = ''): void => {
 };
 
 interface Motor {
+  source?: Partial<HTMLVideoElement>;
   tintaBajo(x: number, y: number): number;
 }
 interface Mano {
@@ -40,6 +41,12 @@ interface Caso {
 const punto = (p: Page, quiere: 'tinta' | 'negro'): Promise<[number, number]> =>
   p.evaluate((q) => {
     const m = (window as unknown as { __asciiGL: Motor }).__asciiGL;
+    // El vídeo se congela: recorrer los puntos tarda casi 1 s y, si sigue, el jaguar ya no está donde
+    // se eligió cuando llega el toque.
+    if (m.source?.pause) {
+      m.source.play = () => Promise.resolve();
+      m.source.pause();
+    }
     let mejor: [number, number] = [0, 0];
     let v = q === 'tinta' ? -1 : 2;
     for (let y = 10; y < innerHeight - 60; y += 12)

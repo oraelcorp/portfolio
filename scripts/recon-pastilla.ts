@@ -131,7 +131,7 @@ async function recorrer(
   page: Page,
   z: Zona,
   hz: number,
-  foto?: (i: number) => Promise<void>,
+  foto?: (i: number, t: number) => Promise<void>,
 ): Promise<Lectura[]> {
   const out: Lectura[] = [];
   const ms = 1000 / hz;
@@ -147,7 +147,7 @@ async function recorrer(
       return w.__leer();
     }, ms);
     if (l) out.push({ t: i * ms, mx, my, ...l });
-    if (foto) await foto(i);
+    if (foto) await foto(i, i * ms);
   }
   await page.evaluate(() => (window as unknown as Ventana).__auto());
   return out;
@@ -425,7 +425,10 @@ try {
           );
         });
         const cuadros: string[] = [];
-        await recorrer(page, z, 60, async (i) => {
+        // Se anima a 144 Hz, la pantalla de Javier, y se captura el cuadro más cercano a cada 1/60 s: a
+        // 60 Hz la referencia inclina el doble de lo que él ve.
+        await recorrer(page, z, 144, async (i, t) => {
+          if (t < (cuadros.length * 1000) / 60 - 3.5) return;
           const ruta = join(dir, `${i}.jpg`);
           writeFileSync(
             ruta,
@@ -442,10 +445,11 @@ try {
         return { rotulo: n.toUpperCase(), cuadros };
       }),
     );
-    for (const [nombre, k] of [
+    const versiones = [
       ['pastilla-60fps', 1],
       ['pastilla-60fps-ralenti-x4', 4],
-    ] as const) {
+    ] as const;
+    const montar = async ([nombre, k]: (typeof versiones)[number]): Promise<void> => {
       const ruta = join(OUT, `${nombre}.webm`);
       await ladoALadoWebm(
         b,
@@ -457,7 +461,8 @@ try {
         480,
       );
       say(`${nombre}: ${await comprobarWebm(b, ruta)}`);
-    }
+    };
+    await Promise.all(versiones.map(montar));
     rmSync(TMP, { recursive: true });
   }
   pv.stop();

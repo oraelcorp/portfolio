@@ -20,8 +20,7 @@
 import { chromium } from 'playwright';
 import type { Page } from 'playwright';
 import { startPreview } from './lib/preview.ts';
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 const PORT = 4194;
@@ -52,11 +51,20 @@ async function canvasBox(page: Page): Promise<{ x: number; y: number; width: num
   return box;
 }
 
-/** PNG -> RGBA cruda con ffmpeg, para no meter un decodificador de imágenes como dependencia. */
-function toRaw(png: string, w: number, h: number): Buffer {
-  const raw = png.replace(/\.png$/, '.rgba');
-  execFileSync('ffmpeg', ['-v', 'error', '-i', png, '-f', 'rawvideo', '-pix_fmt', 'rgba', raw, '-y']);
-  const b = readFileSync(raw);
+/** PNG -> RGBA cruda con el propio Chrome: ni dependencia nueva ni ffmpeg, que no está en todas partes. */
+async function toRaw(page: Page, png: Buffer, w: number, h: number): Promise<Buffer> {
+  const p = await page.context().browser()!.newPage();
+  const b64 = await p.evaluate(async (src) => {
+    const im = await createImageBitmap(await (await fetch(`data:image/png;base64,${src}`)).blob());
+    const g = new OffscreenCanvas(im.width, im.height).getContext('2d')!;
+    g.drawImage(im, 0, 0);
+    const d = g.getImageData(0, 0, im.width, im.height).data;
+    let q = '';
+    for (let i = 0; i < d.length; i += 8192) q += String.fromCharCode(...d.subarray(i, i + 8192));
+    return btoa(q);
+  }, png.toString('base64'));
+  await p.close();
+  const b = Buffer.from(b64, 'base64');
   if (b.length !== w * h * 4) throw new Error(`Tamaño inesperado: ${b.length} vs ${w * h * 4}`);
   return b;
 }
@@ -130,10 +138,10 @@ async function shoot(page: Page, name: string): Promise<Classified> {
     height: Math.round(box.height),
   };
   const png = join(OUT, `${name}.png`);
-  await page.screenshot({ path: png, clip });
+  const img = await page.screenshot({ path: png, clip });
   const w = clip.width * DPR;
   const h = clip.height * DPR;
-  return classify(toRaw(png, w, h), w, h);
+  return classify(await toRaw(page, img, w, h), w, h);
 }
 
 async function main(): Promise<void> {
@@ -165,8 +173,8 @@ async function main(): Promise<void> {
     say('== PARIDAD 2D vs WebGL — MISMA FOTO en los dos motores ==');
     say('');
 
-    // ---- Canvas 2D
-    await page.goto(`http://localhost:${PORT}/?debug`, { waitUntil: 'load' });
+    // ---- Canvas 2D: hay que pedirlo, por defecto carga WebGL
+    await page.goto(`http://localhost:${PORT}/?2d&debug`, { waitUntil: 'load' });
     await page.waitForFunction(() => !document.querySelector('[data-preloader]'), null, { timeout: 20_000 });
     await sleep(4500);
     await page.addStyleTag({ content: '.ascii-debug{visibility:hidden}' });

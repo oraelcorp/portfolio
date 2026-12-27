@@ -61,7 +61,20 @@ async function main(): Promise<void> {
 
   await page.goto(URL, { waitUntil: 'load' });
   await page.waitForFunction(() => !document.querySelector('[data-preloader]'), null, { timeout: 15_000 });
-  await sleep(700);
+  // El menú baja después de irse la capa: hasta que no está quieto en su sitio no hay nada que medir.
+  await page.waitForFunction(
+    () => {
+      const n = document.querySelector('.nav');
+      const w = window as unknown as { __y?: number; __q?: number };
+      const y = n?.getBoundingClientRect().top ?? NaN;
+      w.__q = y === w.__y && y === 0 ? (w.__q ?? 0) + 1 : 0;
+      w.__y = y;
+      return w.__q >= 5;
+    },
+    null,
+    { polling: 50, timeout: 10_000 },
+  );
+  await sleep(300);
 
   // Grabador por rAF sobre el CTA del nav
   await page.evaluate(() => {

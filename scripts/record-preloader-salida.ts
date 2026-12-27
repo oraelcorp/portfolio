@@ -18,10 +18,10 @@ const PUERTO = 4298;
 const LENTO = 8;
 const OUT = resolve('screenshots', 'preloader-salida');
 const TMP = join(OUT, 'tmp');
-/** Ventana en ms de animación desde el arranque del corte: llega hasta la barra del H1. */
+/** Ventana en ms de animación desde el arranque del corte: caída, menú, H1 y onda del retrato. */
 const DESDE = -60;
-const HASTA = 1700;
-const CUADROS = [250, 400, 480, 530, 580, 650, 750, 850, 900];
+const HASTA = 3000;
+const CUADROS = [250, 400, 530, 650, 850, 1200, 1350, 1700, 2100, 2600];
 const VISTAS = [
   { id: '1440', w: 1440, h: 900, alto: 450 },
   { id: '390', w: 390, h: 844, alto: 640 },
@@ -194,7 +194,7 @@ try {
   const preview = startPreview(PUERTO);
   await sleep(1500);
   const lanzar = (): Promise<Browser> =>
-    chromium.launch({ channel: 'chrome', headless: false }).catch(() => chromium.launch({ headless: false }));
+    chromium.launch({ channel: 'chrome' }).catch(() => chromium.launch());
 
   // La cadencia se mide sola, ANTES de que las grabaciones ocupen la máquina.
   const b0 = await lanzar();
@@ -232,7 +232,7 @@ try {
     const filas = ['ref', 'nuestro'].map((id) => CUADROS.map((t) => fig(id, t)).join('')).join('');
     const cuerpo = v.w > 600 ? CUADROS.map((t) => fig('ref', t) + fig('nuestro', t)).join('') : filas;
     await p.setContent(
-      `<body style="margin:0;padding:8px;background:#333;color:#ddd;font:12px monospace;display:grid;grid-template-columns:repeat(${v.w > 600 ? 6 : CUADROS.length},1fr);gap:6px"><style>img{width:100%;display:block}figure{margin:0}</style>${cuerpo}</body>`,
+      `<body style="margin:0;padding:8px;background:#333;color:#ddd;font:12px monospace;display:grid;grid-template-columns:repeat(${v.w > 600 ? 4 : CUADROS.length},1fr);gap:6px"><style>img{width:100%;display:block}figure{margin:0}</style>${cuerpo}</body>`,
     );
     await p.screenshot({ path: join(OUT, `cuadros-${v.id}.png`), fullPage: true });
     await p.close();
