@@ -1,5 +1,6 @@
 // src/core/preloader.ts — overlay de acento con los cuatro cuadrados que vuelcan + "LOADING"
-// y salida en wipe horizontal. Fase 2; indicador remedido frame a frame en la Fase 4.
+// y salida en "caída": un corte que gira sobre la esquina inferior izquierda. Fase 2; indicador
+// remedido frame a frame en la Fase 4; salida remedida en exp-preloader-pill, Fase 1.
 // La referencia NO usa contador 000→100 (diff.md §B2) ni bloques que se rellenan: cada cuadrado
 // gira 90° sobre su esquina inferior derecha hasta llenar la pista (§6.1, recon/spinner.json).
 
@@ -27,6 +28,30 @@ const SCRAMBLE_CHARS = '#%@8&0OZXYUJCLQ+-~:;/\\|1379ABDEF';
 const SEQUENCE = STAGGER * 3 + TUMBLE;
 
 /**
+ * Salida, MEDIDA en la referencia (`scripts/recon-preloader-salida.ts` → recon/preloader-salida.txt).
+ * Un solo progreso 0 → 1 lleva la punta del corte por los BORDES de la pantalla: la primera mitad
+ * recorre el de arriba y la segunda baja por el derecho, con el pivote fijo abajo a la izquierda.
+ * Lo que se anima es ese recorrido en %, no el ángulo: es igual a 1440×900, 900×900 y 390×844,
+ * mientras que el ángulo cambia con la proporción de la pantalla.
+ */
+const EXIT = {
+  dur: 1.05,
+  ease: 'expo.inOut',
+  /** La capa se retira aquí, sin esperar a la cola del ease: queda una cuña del ~0.6 % del alto. */
+  corte: 0.86,
+  /** Los cuadrados y "LOADING" se funden al empezar, antes de que el corte los alcance. */
+  contenido: 0.14,
+  contenidoDur: 0.28,
+} as const;
+
+/** Polígono de la capa para un progreso 0 → 1 de la salida. En %, así que vale al redimensionar. */
+function cutPath(p: number): string {
+  return p <= 0.5
+    ? `polygon(0% 100%, ${p * 200}% 0%, 100% 0%, 100% 100%)`
+    : `polygon(0% 100%, 100% ${(p - 0.5) * 200}%, 100% 100%)`;
+}
+
+/**
  * Espera a las fuentes (sin bloquear si fallan). Hasta el 2026-12-26 también precargaba
  * `portrait.png`, herencia del Canvas 2D: con el vídeo como fuente, cada visita bajaba una foto que
  * casi nunca se usa. Ahora la pide quien la necesita (respaldo, `?2d`, `?glphoto` o el pie), y los
@@ -40,7 +65,7 @@ export interface Preloader extends Module {
   /**
    * Resuelve cuando el overlay ARRANCA su salida. El hero ya no cuelga de aquí sino de `done`
    * (exp-aktiv, Fase 3: la referencia deja un hueco medido tras irse el overlay); se conserva
-   * para quien necesite el instante en que empieza el wipe.
+   * para quien necesite el instante en que empieza a irse.
    */
   readonly exiting: Promise<void>;
   /** Resuelve cuando el overlay ya se ha ido: aquí arrancan el barrido del retrato (§6.3) y,
@@ -61,7 +86,7 @@ export function initPreloader(): Preloader {
     return { exiting: Promise.resolve(), done: Promise.resolve(), destroy() {} };
   }
 
-  // Se avisa en cuanto empieza el wipe, para que el hero entre por debajo mientras se va
+  // Se avisa en cuanto empieza la salida, para que el hero entre por debajo mientras se va
   let startExit = (): void => {};
   const exiting = new Promise<void>((resolve) => {
     startExit = resolve;
@@ -141,8 +166,28 @@ export function initPreloader(): Preloader {
     if (reduced) {
       await gsap.to(el, { autoAlpha: 0, duration: 0.3, ease: 'none' });
     } else {
-      // Wipe horizontal: el overlay se va hacia la derecha con el borde ligeramente inclinado
-      await gsap.to(el, { xPercent: 100, skewX: -3, duration: 1, ease: 'wipe' });
+      const cut = { p: 0 };
+      const exit = gsap
+        .timeline()
+        .to(cut, {
+          p: 1,
+          duration: EXIT.dur,
+          ease: EXIT.ease,
+          onUpdate: () => {
+            el.style.clipPath = cutPath(cut.p);
+          },
+        })
+        .to(
+          [...el.children],
+          { opacity: 0, duration: EXIT.contenidoDur, ease: 'power3.out' },
+          EXIT.contenido,
+        );
+      tl = exit;
+      await new Promise<void>((resolve) => {
+        exit.call(resolve, undefined, EXIT.corte);
+      });
+      exit.kill();
+      tl = null;
     }
 
     el.remove();
