@@ -2,6 +2,7 @@
 // nuestra. Experimento exp-preloader-pill, Fase 2.
 //   npm run verify -- recon-pastilla            → mide todo (~1 min) → recon/pastilla.txt
 //   SOLO=fps node scripts/recon-pastilla.ts     → cadencia y layout a velocidad real, en serie
+//   SOLO=hz node scripts/recon-pastilla.ts      → ¿se inclina igual a 60 que a 144 Hz? (~40 s)
 //   SOLO=video node scripts/recon-pastilla.ts   → vídeo de los dos paneles, real y ×4
 //
 // Se avanza CUADRO A CUADRO con un reloj propio: la página solo pinta cuando la sonda lo pide, y en
@@ -279,6 +280,93 @@ try {
       );
     }
     writeFileSync(resolve('recon', 'pastilla.txt'), L.join('\n') + '\n');
+  }
+
+  if (SOLO === 'hz') {
+    // 1) Pantalla simulada: mismo recorrido a varias cadencias exactas, comparado en el mismo ms.
+    const giros = await Promise.all(
+      [30, 60, 90, 144].map(async (hz) => {
+        const { page, z, cerrar } = await abrir(b, pv.url);
+        const ls = await recorrer(page, z, hz);
+        await cerrar();
+        return { hz, ls };
+      }),
+    );
+    const enT = (ls: Lectura[], t: number): number => {
+      const i = Math.max(
+        1,
+        ls.findIndex((l) => l.t >= t),
+      );
+      const p = ls[i - 1]!;
+      const q = ls[i]!;
+      return p.rot + ((q.rot - p.rot) * (t - p.t)) / (q.t - p.t);
+    };
+    const maxEn = (ls: Lectura[], t0: number, t1: number): number =>
+      Math.max(...ls.filter((l) => l.t >= t0 && l.t < t1).map((l) => Math.abs(l.rot)));
+    const base = giros.at(-1)!.ls;
+    say('== inclinación a distintas cadencias (pantalla simulada) ==');
+    for (const { hz, ls } of giros) {
+      let s = 0;
+      let n = 0;
+      // Hasta 9.1 s: movimiento continuo y saltos dentro de la figura, sin contar la entrada.
+      for (let t = 1300; t < 9100; t += 10, n++) s += (enT(ls, t) - enT(base, t)) ** 2;
+      const rms = Math.sqrt(s / n);
+      const lento = maxEn(ls, 3300, 5000);
+      const rapido = maxEn(ls, 5600, 7800);
+      const tope = Math.max(...ls.map((l) => Math.abs(l.rot)));
+      const ok = tope <= 7.01 && (hz < 60 || (rms < 0.4 && Math.abs(rapido - maxEn(base, 5600, 7800)) < 0.3));
+      if (!ok) process.exitCode = 1;
+      say(
+        `  ${ok ? 'OK  ' : 'FAIL'} ${String(hz).padStart(3)} Hz: lento ${lento.toFixed(2)}° · rápido ${rapido.toFixed(2)}° · máximo ${tope.toFixed(2)}° · RMS contra 144 Hz ${rms.toFixed(2)}°`,
+      );
+    }
+    // 2) A velocidad real, en serie: la pantalla del equipo y la misma con los cuadros a 60/s.
+    say('== a velocidad real ==');
+    for (const n of [0, 60]) {
+      const ctx = await b.newContext({ viewport: { width: 1440, height: 900 } });
+      const page = await ctx.newPage();
+      if (n > 0)
+        await page.addInitScript(`(() => {
+          const raf = window.requestAnimationFrame.bind(window); let sig = 0, ult = -1;
+          const espera = (f) => raf((t) => { if (t === ult) return f(t); if (t < sig) return espera(f); ult = t; sig = Math.max(sig + 1000 / ${n}, t - 1000 / ${n}); f(t); });
+          window.requestAnimationFrame = espera;
+        })()`);
+      await page.goto(pv.url, { waitUntil: 'load' });
+      await page.waitForTimeout(3800);
+      await page.evaluate(() => {
+        const f = document.querySelector('.work__figure')!;
+        window.scrollTo({ top: f.getBoundingClientRect().bottom + scrollY - 480, behavior: 'instant' });
+      });
+      await page.waitForTimeout(1500);
+      const z = await page.evaluate(() => {
+        const r = document.querySelector('.work__figure')!.getBoundingClientRect();
+        const w = window as unknown as { __g: Array<[number, number]> };
+        w.__g = [];
+        const p = document.querySelector('.work__pill')!;
+        const f = (): void => {
+          const m = new DOMMatrixReadOnly(getComputedStyle(p).transform);
+          w.__g.push([performance.now(), (Math.atan2(m.b, m.a) * 180) / Math.PI]);
+          requestAnimationFrame(f);
+        };
+        requestAnimationFrame(f);
+        return { izq: r.left, abajo: r.bottom, hueco: 0 };
+      });
+      const t0 = Date.now();
+      for (let t = 0; t < 5600; t = Date.now() - t0) await page.mouse.move(...cursor(5400 + (t % 2400), z));
+      const g = (
+        await page.evaluate(() => (window as unknown as { __g: Array<[number, number]> }).__g)
+      ).slice(30);
+      const d = g.slice(1).map((x, i) => x[0] - g[i]![0]);
+      // Pico de cada medio vaivén (400 ms): la mediana no depende de un tirón suelto.
+      const picos: number[] = [];
+      for (let t = g[0]![0] + 400; t < g.at(-1)![0] - 400; t += 400)
+        picos.push(Math.max(...g.filter((x) => x[0] >= t && x[0] < t + 400).map((x) => Math.abs(x[1]))));
+      say(
+        `  ${(1000 / (d.reduce((a, x) => a + x, 0) / d.length)).toFixed(0)} cuadros/s: pico mediano ${med(picos).toFixed(2)}° · máximo ${Math.max(...g.map((x) => Math.abs(x[1]))).toFixed(2)}°`,
+      );
+      await ctx.close();
+    }
+    writeFileSync(resolve('recon', 'pastilla-hz.txt'), L.join('\n') + '\n');
   }
 
   if (SOLO === 'fps') {

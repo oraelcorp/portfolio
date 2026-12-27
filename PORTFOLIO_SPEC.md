@@ -413,7 +413,7 @@ Esa curva resulta ser **exactamente el ease `wipe`** que ya se había medido en 
   - **Caja MEDIDA** (`scripts/recon-pill-box.ts` → `recon/pill-box.json`): **111.56 × 28.6 px**, relleno `4px 8px`, tipo **13.7388 px / 20.61** con tracking −0.02em, `border-radius: 0`. Con una mono de avance 0.6 em la cuenta cuadra exacta: 12 caracteres × (13.74 × 0.6 − 0.2748) + 16 de relleno = 111.56. Cuelga con su **borde inferior 11.4 px por encima del cursor**, centrado en horizontal.
   - **Corregido el 2026-12-26 (exp-preloader-pill, decisión de Javier):** la pastilla es como la de la referencia (`scripts/recon-pastilla.ts`). Sustituye a la entrada "genie", al estirado por velocidad y a la aparición a 80 px.
   - **Seguimiento:** 0.7 s `expo.out`, relanzado en cada movimiento del cursor.
-  - **Inclinación:** 0.5° por px que avanza el cursor en un cuadro (velocidad suavizada), tope 35°, pivotando abajo. Va por cuadro, como en la referencia: a 60 Hz inclina el doble que a 144.
+  - **Inclinación:** 3.472° por px/ms de velocidad del cursor (suavizada), **tope 7°**, pivotando abajo. Por tiempo real, igual en cualquier pantalla (decisión de Javier); la referencia la calcula por cuadro, con tope de 35°.
   - **Entrada y salida:** al entrar en la figura, escala 0 → 1 en 0.35 s `back.out(1.7)` desde su centro; al salir, a 0 en 0.25 s `power2.inOut`. Sin fundido. Entre proyectos encoge y vuelve a salir; el texto no cambia.
   - **Separación de responsabilidades obligatoria:** la posición vive en el seguidor y la escala y el giro en el cartel. Mezclarlas fue la causa del bug en el que la pill se quedaba pegada al borde: los tweens de opacidad con `overwrite: true` mataban los `quickTo` de posición.
 - Móvil: cards apiladas, sin sticky ni pill.

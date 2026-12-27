@@ -12,9 +12,16 @@ import { isTouch, prefersReducedMotion, type Module } from '../core/utils.ts';
 const PILL = {
   follow: 0.7,
   followEase: 'expo.out',
-  /** Grados por px que avanza el cursor en un cuadro (velocidad suavizada), y su tope. */
-  tilt: 0.5,
-  tiltMax: 35,
+  /**
+   * Inclinación. La referencia la calcula por cuadro y a 60 Hz inclina el doble que a 144; aquí va
+   * por tiempo real, calibrada con lo que ella hace a 144 Hz: 0.5° por px en 1/144 s = 3.472° por
+   * px/ms, y sus factores por cuadro (0.7, 0.8 y 0.92) pasados a constantes de tiempo en ms.
+   */
+  tilt: 3.472,
+  tiltMax: 7,
+  tauVel: 19.5,
+  tauTilt: 31.1,
+  tauRest: 83.3,
   enter: 0.35,
   enterEase: 'back.out(1.7)',
   leave: 0.25,
@@ -172,13 +179,15 @@ export function initWork(): Module {
       gsap.set(follower, { x: mx, y: my, overwrite: true });
     };
 
-    const frame = (): void => {
-      // La inclinación va POR CUADRO y no por tiempo, igual que en la referencia: en cada pantalla
-      // se ve como allí, y a cambio a 60 Hz inclina el doble que a 144.
-      vel = 0.7 * vel + 0.3 * (mx - prevX);
+    /** Parte del camino que se recorre en `dt` ms: igual a cualquier cadencia de pantalla. */
+    const ease = (dt: number, tau: number): number => 1 - Math.exp(-dt / tau);
+
+    const frame = (_t: number, delta: number): void => {
+      const dt = Math.max(delta, 1);
+      vel += ((mx - prevX) / dt - vel) * ease(dt, PILL.tauVel);
       prevX = mx;
       const goal = gsap.utils.clamp(-PILL.tiltMax, PILL.tiltMax, vel * PILL.tilt);
-      rot = over ? rot + (goal - rot) * 0.2 : rot * 0.92;
+      rot = over ? rot + (goal - rot) * ease(dt, PILL.tauTilt) : rot * Math.exp(-dt / PILL.tauRest);
       paint();
       // Fuera de la sección se para, pero solo cuando el cartel ya ha terminado de encogerse: si
       // no, al irse de golpe (un enlace del menú) se quedaría pintado en mitad de la pantalla.

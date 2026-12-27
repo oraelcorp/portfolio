@@ -287,12 +287,12 @@ async function main(): Promise<void> {
     `mediana ${med.toFixed(1)} px`,
   );
 
-  // El tope es 35°, y el valor depende de los Hz: la referencia inclina por cuadro.
+  // Tope de 7° a cualquier cadencia (decisión de Javier; recon-pastilla SOLO=hz lo compara).
   const maxRot = Math.max(...frames.map((f) => Math.abs(f.rot)));
   check(
     'el cartel se inclina al moverse, sin dispararse',
-    maxRot > 1.5 && maxRot <= 35,
-    `giro máx ${maxRot.toFixed(1)}° · tope 35°`,
+    maxRot > 1.5 && maxRot <= 7.01,
+    `giro máx ${maxRot.toFixed(1)}° · tope 7°`,
   );
 
   // En reposo, entero y derecho.
