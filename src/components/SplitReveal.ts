@@ -60,8 +60,9 @@ export function splitReveal(el: HTMLElement, options: SplitRevealOptions = {}): 
     // `.split-line` dentro de `.split-line-mask` (con overflow: clip), igual que allí.
     linesClass: 'split-line',
     autoSplit: true,
-    // aria "auto" deja el texto original accesible aunque se trocee en <div>s
-    aria: 'auto',
+    // Solo se parte por líneas, así que el texto se sigue leyendo entero. "auto" pondría un
+    // aria-label, que ARIA no permite en un <p>.
+    aria: 'none',
     onSplit(self) {
       const tween = gsap.from(self.lines, {
         yPercent: desde,
